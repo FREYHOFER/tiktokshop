@@ -56,6 +56,12 @@
       "prepared_at": "2026-10-16T12:44:14.417560+00:00",
       "run_dir": "/home/runner/work/tiktokshop/tiktokshop/outputs/order_automation/20261016_124414",
       "status": "prepared"
+    },
+    "577008072500747120": {
+      "package_id": "1154715281312291696",
+      "prepared_at": "2026-12-09T18:55:15.549296+00:00",
+      "run_dir": "/home/runner/work/tiktokshop/tiktokshop/outputs/order_automation/20261209_185515",
+      "status": "prepared"
     }
   }
 }
