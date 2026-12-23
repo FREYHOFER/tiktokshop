@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_libri_product_pages import fetch, login  # noqa: E402
 
 
-ORDER_PAGE_URL = "https://mein.libri.de/Bestellen/Auftragserfassung.html"
+ORDER_PAGE_URL = "https://www.mein.libri.de/Bestellen/Auftragserfassung.html"
 
 
 def clean(value: object) -> str:

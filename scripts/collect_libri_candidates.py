@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_libri_product_pages import fetch, login  # noqa: E402
 
 
-BASE_URL = "https://mein.libri.de/Bestellen/Bestseller.html"
+BASE_URL = "https://www.mein.libri.de/Bestellen/Bestseller.html"
 
 
 @dataclass(frozen=True)
