@@ -24,8 +24,8 @@ import urllib.request
 from pathlib import Path
 
 
-LOGIN_URL = "https://mein.libri.de/Login.html"
-PRODUCT_URL = "https://mein.libri.de/produkt/{ean}/?source=bestseller"
+LOGIN_URL = "https://www.mein.libri.de/Login.html"
+PRODUCT_URL = "https://www.mein.libri.de/produkt/{ean}/?source=bestseller"
 
 
 def load_env_file(path: Path) -> dict[str, str]:

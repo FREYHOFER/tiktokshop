@@ -33,7 +33,7 @@ from fetch_libri_product_pages import fetch, load_env_file, login  # noqa: E402
 LIBRI_IMPORT_HEADERS = ["Kundennummer", "Artikel Nr", "Autor/Titel", "Menge", "Vormerkkennzeichen", "Bestellzeichen"]
 REQUIRED_TIKTOK_COLUMNS = ["Order ID", "Order Status", "Seller SKU", "Product Name", "Quantity"]
 MASKED_RE = re.compile(r"\*{2,}")
-ORDER_PAGE_URL = "https://mein.libri.de/Bestellen/Auftragserfassung.html"
+ORDER_PAGE_URL = "https://www.mein.libri.de/Bestellen/Auftragserfassung.html"
 
 
 @dataclass

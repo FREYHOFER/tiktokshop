@@ -20,7 +20,7 @@ from collect_libri_candidates import Source, parse_article_blocks, parse_total
 from fetch_libri_product_pages import fetch, login
 
 
-BASE_URL = "https://mein.libri.de/Bestellen/Suchen.html"
+BASE_URL = "https://www.mein.libri.de/Bestellen/Suchen.html"
 
 
 @dataclass(frozen=True)
