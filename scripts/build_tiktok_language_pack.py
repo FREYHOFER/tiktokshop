@@ -342,7 +342,7 @@ def clean_query(title: str) -> str:
 
 def search_libri(opener, query: str, page_size: int = 8) -> list[str]:
     params = {"searchInitiated": "1", "query": query, "ps": str(page_size)}
-    url = "https://mein.libri.de/Bestellen/Suchen.html?" + urllib.parse.urlencode(params)
+    url = "https://www.mein.libri.de/Bestellen/Suchen.html?" + urllib.parse.urlencode(params)
     _, body = fetch(opener, url)
     decoded = html.unescape(body)
     rows = parse_article_blocks(decoded, Source("tiktok_language_query", "Search", "", 1, 1), 1, page_size)

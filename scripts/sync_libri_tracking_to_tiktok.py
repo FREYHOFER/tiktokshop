@@ -34,7 +34,7 @@ from tiktok_order_automation import (  # noqa: E402
 )
 
 
-LIBRI_DELIVERY_NOTES_URL = "https://mein.libri.de/lieferung/lieferscheine-und-gutschriftanzeigen.html"
+LIBRI_DELIVERY_NOTES_URL = "https://www.mein.libri.de/lieferung/lieferscheine-und-gutschriftanzeigen.html"
 DHL_TRACKING_URL = "https://www.dhl.de/int-verfolgen/data/search"
 DEFAULT_OUTPUT_ROOT = Path("outputs") / "libri_tracking_sync"
 DELIVERY_NOTE_PAGE_LIMIT = 20

@@ -35,11 +35,11 @@ from update_tiktok_quantities_from_libri import TikTokInventoryClient  # noqa: E
 
 DEFAULT_OUTPUT_ROOT = Path("outputs") / "tiktok_shop_ops_audit"
 DEFAULT_LIBRI_DOCUMENT_URLS = [
-    "https://mein.libri.de/Service/Lieferscheine.html",
-    "https://mein.libri.de/Service/Belege.html",
-    "https://mein.libri.de/Service/Rechnungen.html",
-    "https://mein.libri.de/Service/Dokumente.html",
-    "https://mein.libri.de/Mein-Konto/Belege.html",
+    "https://www.mein.libri.de/Service/Lieferscheine.html",
+    "https://www.mein.libri.de/Service/Belege.html",
+    "https://www.mein.libri.de/Service/Rechnungen.html",
+    "https://www.mein.libri.de/Service/Dokumente.html",
+    "https://www.mein.libri.de/Mein-Konto/Belege.html",
 ]
 DEFAULT_AFFILIATE_PROBE_PATHS = [
     "/affiliate_seller/202405/open_collaborations/search",
