@@ -30,14 +30,14 @@ DEFAULT_STATE_PATH = Path(".automation") / "libri_order_state.json"
 DEFAULT_OUTPUT_DIR = Path("outputs") / "libri_lieferschein_sync"
 DEFAULT_DELIVERY_NOTE_GRACE_HOURS = 36
 DEFAULT_DOCUMENT_URLS = [
-    "https://mein.libri.de/Auftrag/Bestellungen.html",
-    "https://mein.libri.de/lieferung/lieferscheine-und-gutschriftanzeigen.html",
-    "https://mein.libri.de/lieferung/Verlags-BS-Sendungen.html",
-    "https://mein.libri.de/Service/Lieferscheine.html",
-    "https://mein.libri.de/Service/Belege.html",
-    "https://mein.libri.de/Service/Rechnungen.html",
-    "https://mein.libri.de/Service/Dokumente.html",
-    "https://mein.libri.de/Mein-Konto/Belege.html",
+    "https://www.mein.libri.de/Auftrag/Bestellungen.html",
+    "https://www.mein.libri.de/lieferung/lieferscheine-und-gutschriftanzeigen.html",
+    "https://www.mein.libri.de/lieferung/Verlags-BS-Sendungen.html",
+    "https://www.mein.libri.de/Service/Lieferscheine.html",
+    "https://www.mein.libri.de/Service/Belege.html",
+    "https://www.mein.libri.de/Service/Rechnungen.html",
+    "https://www.mein.libri.de/Service/Dokumente.html",
+    "https://www.mein.libri.de/Mein-Konto/Belege.html",
 ]
 LINK_HINT_RE = re.compile(
     r"(?i)(lieferschein|beleg|rechnung|dokument|download|pdf|sendung|tracking|auftrag|auftraege|bestellung|delivery-note)"
