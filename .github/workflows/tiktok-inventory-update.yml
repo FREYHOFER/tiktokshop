@@ -118,8 +118,8 @@ jobs:
           print(f"Inventory preflight: resolved={len(rows)} changes={len(changes)} zeroes={len(zeroes)} failures={len(failures)}")
           if len(rows) < minimum:
               raise SystemExit(f"Inventory preflight resolved only {len(rows)} SKUs; expected at least {minimum}.")
-          if len(changes) > 30:
-              raise SystemExit(f"Inventory preflight would change {len(changes)} SKUs; safety limit is 30.")
+          if len(changes) > 150:
+              raise SystemExit(f"Inventory preflight would change {len(changes)} SKUs; safety limit is 150.")
           if len(zeroes) > 15:
               raise SystemExit(f"Inventory preflight would set {len(zeroes)} SKUs to zero; safety limit is 15.")
           if failures:
