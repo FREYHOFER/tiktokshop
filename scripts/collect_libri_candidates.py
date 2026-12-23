@@ -136,6 +136,8 @@ def parse_article_blocks(decoded_html: str, source: Source, page: int, page_size
 def collect(args: argparse.Namespace) -> list[dict[str, str | int]]:
     opener = login(Path(args.env))
     collected: dict[str, dict[str, str | int]] = {}
+    if getattr(args, "preset", "") == "tiktok-daily" and not (args.source_group or args.source_krz or args.source_label):
+        args.source_label = [src.label for src in SOURCES if src.priority <= 24]
     requested_groups = {value.casefold() for value in args.source_group}
     requested_krz = {value.casefold() for value in args.source_krz}
     requested_labels = {value.casefold() for value in args.source_label}
@@ -220,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source-group", action="append", default=[], help="Optional Libri source group filter, for example Novitaeten. Can be repeated.")
     parser.add_argument("--source-krz", action="append", default=[], help="Optional exact Libri source code filter, for example NOVBH. Can be repeated.")
     parser.add_argument("--source-label", action="append", default=[], help="Optional exact Libri source label filter. Can be repeated.")
+    parser.add_argument("--preset", choices=["", "tiktok-daily"], default="", help="tiktok-daily: BookTok lists first, then fiction new releases and bestsellers (same-day candidates).")
     return parser
 
 

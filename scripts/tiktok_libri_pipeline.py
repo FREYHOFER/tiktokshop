@@ -104,11 +104,7 @@ REVIEW_TERMS = {
         r"\b18\+\b",
         r"\bab\s*18\b",
         "leseempfehlung ab 18",
-        "dark romance",
-        "spice",
-        "spicy",
         "bdsm",
-        "erotik",
         "sexuell",
         "sexual",
     ],
@@ -213,6 +209,7 @@ class ProductRecord:
     source_rank: int | None = None
     source_price: float | None = None
     status: str = "review"
+    tiktok_fit_score: int = 0
     reasons: list[str] = field(default_factory=list)
     image_checks: list[ImageCheck] = field(default_factory=list)
 
@@ -631,7 +628,22 @@ def contains_term(text: str, term: str) -> bool:
     return term.lower() in text
 
 
-def assess_product(product: ProductRecord, check_images: bool = True, auth_cookie: str = "") -> ProductRecord:
+TIKTOK_FIT_TERMS = {
+    "romance": 30, "dark romance": 35, "new adult": 35, "young adult": 30,
+    "romantasy": 35, "fantasy": 25, "science fiction": 15, "thriller": 20,
+    "krimi": 15, "jugendroman": 25, "liebesroman": 30, "mafia": 20,
+    "enemies to lovers": 30, "slow burn": 25, "booktok": 40, "spicy": 20,
+}
+
+def parse_release_date(value: str) -> dt.date | None:
+    for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return dt.datetime.strptime((value or "").strip()[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+def assess_product(product: ProductRecord, check_images: bool = True, auth_cookie: str = "", prerelease_days: int = 45) -> ProductRecord:
     reasons: list[str] = []
     full_text = " ".join(
         [
@@ -676,8 +688,15 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
         hard_missing.append("price")
     if product.stock is None:
         hard_missing.append("stock")
-    if product.stock is not None and product.stock <= 0:
+    release = parse_release_date(product.release_date)
+    is_prerelease = bool(release and dt.date.today() < release <= dt.date.today() + dt.timedelta(days=prerelease_days))
+    if product.stock is not None and product.stock <= 0 and not is_prerelease:
         reasons.append("reject_out_of_stock")
+    if is_prerelease:
+        reasons.append(f"prerelease:{release.isoformat()}")
+    product.tiktok_fit_score = sum(points for term, points in TIKTOK_FIT_TERMS.items() if term in full_text)
+    if any("booktok" in name.casefold() for name in product.source_names):
+        product.tiktok_fit_score += 40
     if product.weight_g is None:
         hard_missing.append("weight_g")
     if not product.image_urls:
@@ -718,7 +737,9 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
 
 
 def build_description(product: ProductRecord) -> str:
-    parts = []
+    release = parse_release_date(product.release_date)
+    prefix = f"Erscheint am {release.strftime('%d.%m.%Y')}. Vorbestellung, Versand ab Erscheinungstag. " if release and release > dt.date.today() else ""
+    parts = [prefix] if prefix else []
     if product.subtitle:
         parts.append(product.subtitle)
     if product.blurb:
@@ -882,7 +903,7 @@ def write_upload_workbook(
             "parcel_width": parcel_width_cm,
             "parcel_height": parcel_height(product, min_parcel_height_cm),
             "price": product.price,
-            "quantity": product.stock,
+            "quantity": max(product.stock or 0, 0),
             "seller_sku": f"LIBRI-{product.ean}",
             "manufacturer_ids": DEFAULT_MANUFACTURER_ID,
             "rp_ids": DEFAULT_RP_ID,
@@ -915,6 +936,8 @@ def write_csv(path: Path, products: list[ProductRecord]) -> None:
         "main_image",
         "image_checks",
         "sources",
+        "tiktok_fit_score",
+        "release_date",
     ]
     with path.open("w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
@@ -936,6 +959,8 @@ def write_csv(path: Path, products: list[ProductRecord]) -> None:
                     "main_image": product.image_urls[0] if product.image_urls else "",
                     "image_checks": json.dumps([check.__dict__ for check in product.image_checks], ensure_ascii=False),
                     "sources": " | ".join(product.source_names),
+                    "tiktok_fit_score": product.tiktok_fit_score,
+                    "release_date": product.release_date,
                 }
             )
 
@@ -1014,14 +1039,15 @@ def run(args: argparse.Namespace) -> int:
         raise SystemExit("No products found. Add saved Libri product HTML files, a bestseller PDF, or a manual CSV.")
 
     assessed = [
-        assess_product(product, check_images=not args.skip_image_checks, auth_cookie=auth_cookie)
+        assess_product(product, check_images=not args.skip_image_checks, auth_cookie=auth_cookie, prerelease_days=args.prerelease_days)
         for product in products
     ]
     assessed.sort(
         key=lambda product: (
+            product.status != "green",
+            -product.tiktok_fit_score,
             product.source_rank is None,
             product.source_rank or 999999,
-            product.status != "green",
             product.title,
         )
     )
@@ -1071,6 +1097,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--parcel-width-cm", type=int, default=18, help="Default parcel width in cm.")
     parser.add_argument("--min-parcel-height-cm", type=int, default=4, help="Minimum parcel height in cm; page count can increase it.")
     parser.add_argument("--skip-image-checks", action="store_true", help="Skip online image reachability and dimension checks.")
+    parser.add_argument("--prerelease-days", type=int, default=45, help="Allow stock-0 titles releasing within this many days as pre-orders (quantity 0). 0 disables.")
     return parser
 
 
