@@ -562,7 +562,7 @@ def run(args: argparse.Namespace) -> int:
                             args.libri_session_refresh_every > 0
                             and libri_request_count >= args.libri_session_refresh_every
                         ):
-                            opener = login(env_path)
+                            opener = login(env_path, force=True)
                             libri_request_count = 0
                         stock = fetch_libri_stock(sku.ean, opener, libri_page_dir)
                         libri_request_count += 1
@@ -572,7 +572,7 @@ def run(args: argparse.Namespace) -> int:
                         if attempt >= max(args.libri_retries, 0):
                             raise
                         time.sleep(max(args.libri_retry_delay, 0))
-                        opener = login(env_path)
+                        opener = login(env_path, force=True)
                         libri_request_count = 0
                 if stock is None:
                     raise RuntimeError(f"Libri stock fetch failed: {last_libri_error}")
@@ -668,12 +668,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true", help="Fetch and log quantities without writing to TikTok.")
     parser.add_argument("--update-unchanged", action="store_true", help="Send TikTok updates even when quantities already match.")
     parser.add_argument("--libri-delay", type=float, default=0.3)
-    parser.add_argument("--libri-retries", type=int, default=3, help="Re-login and retry failed Libri page requests.")
-    parser.add_argument("--libri-retry-delay", type=float, default=1.0)
+    parser.add_argument("--libri-retries", type=int, default=1, help="Re-login and retry failed Libri page requests.")
+    parser.add_argument("--libri-retry-delay", type=float, default=30.0)
     parser.add_argument(
         "--libri-session-refresh-every",
         type=int,
-        default=20,
+        default=0,
         help="Proactively renew the Mein.Libri session after this many product requests. Use 0 to disable.",
     )
     parser.add_argument("--tiktok-delay", type=float, default=0.2)

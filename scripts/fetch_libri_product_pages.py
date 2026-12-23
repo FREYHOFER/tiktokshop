@@ -110,14 +110,20 @@ def extract_login_payload(login_html: str, customer_number: str, username: str, 
     return payload
 
 
-def login(env_path: Path, retries: int = 4, retry_delay: float = 2.0):
+_SESSION_CACHE: dict[str, object] = {}
+
+
+def login(env_path: Path, retries: int = 1, retry_delay: float = 60.0, force: bool = False):
     """Open a fresh authenticated Libri session, retrying transient rejections.
 
-    Libri sometimes returns the login form again for otherwise valid credentials,
-    especially after several sessions were opened close together. Each retry uses
-    a new cookie jar. Diagnostics deliberately contain no credentials or response
-    body.
+    Libri returns the login form again when many fresh sessions are opened in
+    quick succession, even for valid credentials. So: reuse one session per
+    process, try at most twice, and wait at least a minute between attempts.
+    Diagnostics deliberately contain no credentials or response body.
     """
+    cache_key = str(env_path.resolve())
+    if not force and cache_key in _SESSION_CACHE:
+        return _SESSION_CACHE[cache_key]
     env = load_env_file(env_path)
     customer_number, username, password = required_env(env)
     attempts = max(retries, 0) + 1
@@ -132,6 +138,7 @@ def login(env_path: Path, retries: int = 4, retry_delay: float = 2.0):
             final_url, result_html = fetch(opener, LOGIN_URL, payload)
             stayed_on_login = "Login.html" in final_url or "<title>Mein.Libri - Login</title>" in result_html
             if not stayed_on_login or "Logout" in result_html:
+                _SESSION_CACHE[cache_key] = opener
                 return opener
             last_reason = "login_form_returned"
         except urllib.error.HTTPError as exc:
@@ -140,7 +147,7 @@ def login(env_path: Path, retries: int = 4, retry_delay: float = 2.0):
             last_reason = type(exc).__name__.lower()
 
         if attempt + 1 < attempts:
-            delay = min(max(retry_delay, 0.0) * (2**attempt), 30.0)
+            delay = min(max(retry_delay, 60.0) * (2**attempt), 300.0)
             print(
                 f"Libri login attempt {attempt + 1}/{attempts} failed ({last_reason}); "
                 f"retrying in {delay:g}s.",
@@ -160,8 +167,8 @@ def save_product_pages(
     isbns: list[str],
     output_dir: Path,
     env_path: Path,
-    retries: int = 3,
-    session_refresh_every: int = 20,
+    retries: int = 1,
+    session_refresh_every: int = 0,
 ) -> list[tuple[str, str, str]]:
     output_dir.mkdir(parents=True, exist_ok=True)
     results: list[tuple[str, str, str]] = []
@@ -176,7 +183,7 @@ def save_product_pages(
         for attempt in range(max(retries, 0) + 1):
             try:
                 if session_refresh_every > 0 and requests_in_session >= session_refresh_every:
-                    opener = login(env_path)
+                    opener = login(env_path, force=True)
                     requests_in_session = 0
                 final_url, body = fetch(opener, url)
                 requests_in_session += 1
@@ -186,8 +193,8 @@ def save_product_pages(
             except Exception as exc:
                 last_error = str(exc)[:500]
             if attempt < max(retries, 0):
-                time.sleep(min(2**attempt, 8))
-                opener = login(env_path)
+                time.sleep(30.0 * (2**attempt))
+                opener = login(env_path, force=True)
                 requests_in_session = 0
         else:
             results.append((isbn, "failed", last_error or "fetch_failed"))
@@ -204,8 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--isbn-csv", action="append", default=[], help="CSV containing ean/isbn/gtin_code. Can be repeated.")
     parser.add_argument("--output-dir", default="libri_product_pages", help="Where to save fetched HTML pages.")
     parser.add_argument("--limit", type=int, default=0, help="Optional max ISBN count.")
-    parser.add_argument("--retries", type=int, default=3, help="Re-login and retry failed product-page requests.")
-    parser.add_argument("--session-refresh-every", type=int, default=20, help="Renew the Libri session after this many requests.")
+    parser.add_argument("--retries", type=int, default=1, help="Re-login and retry failed product-page requests.")
+    parser.add_argument("--session-refresh-every", type=int, default=0, help="Renew the Libri session after this many requests (0 = keep one session for the whole run).")
     return parser
 
 
