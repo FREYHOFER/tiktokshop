@@ -150,6 +150,7 @@ jobs:
             "--libri-retries" "4"
             "--libri-session-refresh-every" "10"
             "--stop-on-error"
+             "--allow-create-without-retire"
           )
           python scripts/rotate_tiktok_catalog.py "${args[@]}"
 
@@ -166,7 +167,7 @@ jobs:
           print(f"Catalog preflight: creates={len(creates)} retires={len(retires)} failures={len(failures)}")
           if failures:
               raise SystemExit(f"Catalog preflight contains {len(failures)} failures.")
-          if len(creates) != len(retires):
+          if len(creates) <len(retires):
               raise SystemExit("Catalog preflight does not have balanced create/retire pairs.")
           if len(creates) > 3:
               raise SystemExit("Catalog preflight exceeds the live safety limit of three pairs.")
@@ -193,6 +194,7 @@ jobs:
             --libri-retries 4 \
             --libri-session-refresh-every 10 \
             --live \
+                     --allow-create-without-retire \
             --stop-on-error
 
       - name: Upload rotation audit
