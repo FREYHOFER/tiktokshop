@@ -10,13 +10,16 @@ on:
         type: boolean
         default: true
       replace_count:
-        description: "Maximum number of titles to replace"
+        description: "Maximum number of titles to replace (hard cap: 3)"
         type: number
-        default: 10
+        default: 3
 
+# All Mein.Libri jobs share one group: Libri rejects parallel/rapid logins.
+# queue: max keeps waiting runs instead of replacing the older pending one.
 concurrency:
-  group: tiktok-weekly-catalog-rotation
+  group: libri-session
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -117,9 +120,7 @@ jobs:
             --env .env \
             --isbn-csv outputs/weekly_catalog_rotation/libri_new_releases.csv \
             --output-dir outputs/weekly_catalog_rotation/libri_pages \
-            --limit 100 \
-            --retries 4 \
-            --session-refresh-every 10
+            --limit 100
 
       - name: Build checked TikTok upload workbook
         run: |
@@ -134,7 +135,7 @@ jobs:
       - name: Plan catalog rotation
         id: plan
         env:
-          REPLACE_COUNT: ${{ inputs.replace_count || 10 }}
+          REPLACE_COUNT: ${{ inputs.replace_count || 3 }}
         run: |
           if [ "$REPLACE_COUNT" -gt 3 ]; then REPLACE_COUNT=3; fi
           args=(
@@ -147,8 +148,6 @@ jobs:
             "--retire-product-statuses" "ACTIVATE"
             "--max-scan-pages" "10"
             "--max-scan-skus" "500"
-            "--libri-retries" "4"
-            "--libri-session-refresh-every" "10"
             "--stop-on-error"
              "--allow-create-without-retire"
           )
@@ -177,6 +176,7 @@ jobs:
           PY
 
       - name: Apply live catalog rotation
+        id: apply
         if: steps.plan.outputs.should_run == 'true' && (github.event_name == 'schedule' || inputs.dry_run != true)
         env:
           PAIR_COUNT: ${{ steps.plan.outputs.pair_count }}
@@ -191,11 +191,20 @@ jobs:
             --retire-product-statuses ACTIVATE \
             --max-scan-pages 10 \
             --max-scan-skus 500 \
-            --libri-retries 4 \
-            --libri-session-refresh-every 10 \
             --live \
                      --allow-create-without-retire \
             --stop-on-error
+
+      - name: Write run report
+        if: always()
+        env:
+          APPLY_OUTCOME: ${{ steps.apply.outcome }}
+        run: |
+          args=("--kind" "rotation" "--output-root" "outputs/catalog_rotation")
+          if [ "$APPLY_OUTCOME" = "success" ] || [ "$APPLY_OUTCOME" = "failure" ]; then
+            args+=("--live")
+          fi
+          python scripts/summarize_automation_run.py "${args[@]}"
 
       - name: Upload rotation audit
         if: always()
@@ -213,6 +222,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create \
-            --title "TikTok catalog rotation failed ($GITHUB_RUN_ID)" \
-            --body "The live catalog rotation workflow failed. Review the run and its audit artifact: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="The catalog rotation workflow failed (dry run or live, see the run report). Review the run and its audit artifact: $run_url"
+          # One open issue per problem area; later failures become comments.
+          existing=$(gh issue list --state open --limit 200 --json number,title \
+            --jq '[.[] | select(.title | startswith("TikTok catalog rotation failed"))][0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "TikTok catalog rotation failed ($GITHUB_RUN_ID)" --body "$body"
+          fi

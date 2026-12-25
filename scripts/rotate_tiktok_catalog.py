@@ -313,7 +313,7 @@ def manufacturer_id_for(row: NewProductRow, args: argparse.Namespace) -> str:
     exact = args.manufacturer_map.get(publisher, "")
     if exact:
         return exact
-    aliases = [(name, value) for name, value in args.manufacturer_map.items() if name in publisher or publisher in name]
+    aliases = [(name, value) for name, value in args.manufacturer_map.items() if publisher and (name in publisher or publisher in name)]
     if len(aliases) == 1:
         return aliases[0][1]
     if args.manufacturer_id and args.allow_default_manufacturer:
