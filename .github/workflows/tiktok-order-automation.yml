@@ -12,9 +12,12 @@ on:
       - "scripts/**"
   workflow_dispatch:
 
+# All Mein.Libri jobs share one group: Libri rejects parallel/rapid logins.
+# queue: max keeps waiting runs instead of replacing the older pending one.
 concurrency:
-  group: tiktok-order-automation
+  group: libri-session
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: write
@@ -24,6 +27,7 @@ jobs:
   prepare-orders:
     runs-on: ubuntu-latest
     environment: shop
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v5

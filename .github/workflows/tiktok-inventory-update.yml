@@ -14,9 +14,12 @@ on:
         type: number
         default: 0
 
+# All Mein.Libri jobs share one group: Libri rejects parallel/rapid logins.
+# queue: max keeps waiting runs instead of replacing the older pending one.
 concurrency:
-  group: tiktok-inventory-update
+  group: libri-session
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -26,6 +29,7 @@ jobs:
   update-inventory:
     runs-on: ubuntu-latest
     environment: shop
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -127,6 +131,7 @@ jobs:
           PY
 
       - name: Apply inventory changes
+        id: apply
         if: github.event_name == 'schedule' || inputs.dry_run != true
         env:
           LIMIT: ${{ inputs.limit || 0 }}
@@ -141,6 +146,17 @@ jobs:
           fi
           python scripts/update_tiktok_quantities_from_libri.py "${args[@]}"
 
+      - name: Write run report
+        if: always()
+        env:
+          APPLY_OUTCOME: ${{ steps.apply.outcome }}
+        run: |
+          args=("--kind" "inventory" "--output-root" "outputs/inventory_updates")
+          if [ "$APPLY_OUTCOME" = "success" ] || [ "$APPLY_OUTCOME" = "failure" ]; then
+            args+=("--live")
+          fi
+          python scripts/summarize_automation_run.py "${args[@]}"
+
       - name: Upload inventory update log
         if: always()
         uses: actions/upload-artifact@v7
@@ -154,6 +170,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create \
-            --title "TikTok inventory automation failed ($GITHUB_RUN_ID)" \
-            --body "The inventory workflow failed. Review the run and its audit artifact: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="The inventory workflow failed. Review the run and its audit artifact: $run_url"
+          # One open issue per problem area; later failures become comments.
+          existing=$(gh issue list --state open --limit 200 --json number,title \
+            --jq '[.[] | select(.title | startswith("TikTok inventory automation failed"))][0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "TikTok inventory automation failed ($GITHUB_RUN_ID)" --body "$body"
+          fi
