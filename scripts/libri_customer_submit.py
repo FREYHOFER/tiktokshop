@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_libri_product_pages import fetch, login  # noqa: E402
+from order_safety import require_live_writes  # noqa: E402
 
 
 ORDER_PAGE_URL = "https://www.mein.libri.de/Bestellen/Auftragserfassung.html"
@@ -146,7 +147,8 @@ def state_already_submitted(state: dict, order_id: str) -> bool:
     if not order_id:
         return False
     entry = state.get("libri_submissions", {}).get(order_id, {})
-    return isinstance(entry, dict) and entry.get("status") == "submitted"
+    # "attempted"/"uncertain" may already be ordered at Libri: never send again.
+    return isinstance(entry, dict) and entry.get("status") in {"submitted", "attempted", "uncertain"}
 
 
 def mark_submitted(state_path: Path, order_dir: Path, eans: list[str]) -> None:
@@ -506,8 +508,11 @@ def verify_review(
 ) -> str:
     validate_confirmation_page(review_html, eans, customer_data)
     text = visible_text(review_html)
-    required = [customer_data["name"], customer_data["strasse"], customer_data["plz"], customer_data["ort"]]
-    missing = [value for value in required if value and value.casefold() not in text.casefold()]
+    # Report field labels only: the values are customer data and logs are public.
+    missing = [
+        key for key in ("name", "strasse", "plz", "ort")
+        if customer_data[key] and customer_data[key].casefold() not in text.casefold()
+    ]
     if "Kundenbestellung überprüfen" not in text:
         missing.append("Libri review step")
     order = json.loads((order_dir / "tiktok_order.json").read_text(encoding="utf-8"))
@@ -587,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     order_dir = Path(args.order_dir)
     state_path = Path(args.state)
+    # Even --review-only fills the Libri basket, so every path needs the live gate.
+    require_live_writes("use the Mein.Libri checkout")
     output_dir = order_dir / "libri_submission"
     output_dir.mkdir(parents=True, exist_ok=True)
 

@@ -32,6 +32,7 @@ from tiktok_order_automation import (  # noqa: E402
     clean,
     normalize_api_order,
 )
+from order_safety import mask_id, require_live_writes  # noqa: E402
 
 
 LIBRI_DELIVERY_NOTES_URL = "https://www.mein.libri.de/lieferung/lieferscheine-und-gutschriftanzeigen.html"
@@ -199,7 +200,7 @@ def unique_order_match(pdf_text: str, orders: list) -> object:
     if not matches:
         raise NoMatchingOrder("Delivery note does not match an awaiting TikTok order.")
     if len(matches) != 1:
-        ids = [order.order_id for order in matches]
+        ids = [mask_id(order.order_id) for order in matches]
         raise RuntimeError(f"Delivery note matched {len(matches)} TikTok orders (matches: {ids}).")
     return matches[0]
 
@@ -322,7 +323,6 @@ def process_note(
         "order_id": order.order_id,
         "package_id": order.package_id,
         "eans": sorted(pdf_eans(pdf_text)),
-        "recipient": order.address.name,
         "provider_id": clean(provider.get("id")),
         "provider_name": clean(provider.get("name")),
         "dhl": dhl,
@@ -342,6 +342,7 @@ def process_note(
             f"TikTok package {order.package_id} is {package_status or 'unknown'}, not TO_FULFILL, and has no matching tracking."
         )
 
+    require_live_writes("mark a TikTok package as shipped")
     client.request(
         "POST",
         f"/fulfillment/202309/packages/{order.package_id}/ship",
@@ -352,6 +353,7 @@ def process_note(
                 "shipping_provider_id": clean(provider.get("id")),
             }
         },
+        retry_alt_signature=False,
     )
     after = package_detail(client, order.package_id, shop_cipher)
     result["status"] = "synced"
@@ -376,6 +378,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.live:
+        require_live_writes("mark TikTok packages as shipped")
     env_path = Path(args.env)
     output_root = Path(args.output_root)
     state_path = Path(args.state)
@@ -417,8 +421,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.live,
             )
             print(
-                f"{note.document_number}: {result['status']} | TikTok {result['order_id']} | "
-                f"{note.tracking_number} | {result['provider_name']}"
+                f"{note.document_number}: {result['status']} | TikTok {mask_id(result['order_id'])} | "
+                f"{mask_id(note.tracking_number)} | {result['provider_name']}"
             )
             if args.live:
                 state["documents"][note.document_number] = result

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Mein.Libri for delivery notes and hand tracking back to TikTok Shop.
+"""Check Mein.Libri for delivery notes (read only, manual monitoring).
 
 The script keeps all operational state in .automation/libri_order_state.json.
 It intentionally stores only order/package IDs, EANs, delivery-note metadata, and
@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_libri_product_pages import fetch, load_env_file, login  # noqa: E402
-from tiktok_order_automation import TikTokApiError, TikTokShopClient, clean, env_value  # noqa: E402
+from tiktok_order_automation import clean, env_value  # noqa: E402
 
 
 DEFAULT_STATE_PATH = Path(".automation") / "libri_order_state.json"
@@ -445,49 +445,6 @@ def create_issue(title: str, body: str) -> None:
     print(f"Created GitHub issue: {issue.get('html_url')}")
 
 
-def tiktok_fulfillment_payloads(package_id: str, tracking_number: str, carrier: str, env: dict[str, str]) -> list[dict]:
-    provider_id = env_value(env, "TIKTOK_SHIPPING_PROVIDER_ID")
-    provider_name = env_value(env, "TIKTOK_SHIPPING_PROVIDER_NAME", carrier or "DHL")
-    base = {
-        "tracking_number": tracking_number,
-        "shipping_provider_name": provider_name,
-    }
-    if provider_id:
-        base["shipping_provider_id"] = provider_id
-    return [
-        {**base, "package_id": package_id},
-        dict(base),
-    ]
-
-
-def tiktok_fulfillment_paths(client: TikTokShopClient, package_id: str, env: dict[str, str]) -> list[str]:
-    configured = env_value(env, "TIKTOK_SHIP_PACKAGE_PATH_TEMPLATE")
-    if configured:
-        return [configured.format(version=client.version, package_id=package_id)]
-    return [
-        f"/fulfillment/{client.version}/packages/{package_id}/ship",
-        f"/fulfillment/{client.version}/packages/{package_id}/shipping_info",
-    ]
-
-
-def send_tracking_to_tiktok(order_id: str, package_id: str, tracking_number: str, carrier: str, env: dict[str, str], env_path: Path) -> tuple[bool, str]:
-    if not package_id:
-        return False, "missing_package_id"
-    if not tracking_number:
-        return False, "missing_tracking_number"
-    client = TikTokShopClient(env, env_path)
-    shop_cipher = client.ensure_shop_cipher()
-    errors: list[str] = []
-    for path in tiktok_fulfillment_paths(client, package_id, env):
-        for body in tiktok_fulfillment_payloads(package_id, tracking_number, carrier, env):
-            try:
-                client.request("POST", path, params={"shop_cipher": shop_cipher}, body=body)
-                return True, path
-            except TikTokApiError as exc:
-                errors.append(f"{path}: {str(exc)[:240]}")
-    return False, " | ".join(errors[-3:]) or "unknown_tiktok_api_error"
-
-
 def submitted_unfulfilled_orders(state: dict) -> dict[str, dict]:
     submissions = state.get("libri_submissions", {})
     delivery_notes = state.get("delivery_notes", {})
@@ -513,12 +470,11 @@ def write_summary(path: Path, rows: list[dict[str, str]]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Check Mein.Libri Lieferschein pages and update TikTok with tracking.")
+    parser = argparse.ArgumentParser(description="Check Mein.Libri Lieferschein pages for tracking (read only).")
     parser.add_argument("--env", default=".env")
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR))
     parser.add_argument("--max-pages", type=int, default=80)
-    parser.add_argument("--update-tiktok", action="store_true")
     parser.add_argument("--create-issues", action="store_true")
     parser.add_argument("--default-carrier", default="DHL")
     parser.add_argument(
@@ -718,53 +674,16 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         note.update({"tracking_status": "found", "tracking_number": tracking_number, "carrier": carrier})
-        if not args.update_tiktok:
-            rows.append(
-                {
-                    "order_id": order_id,
-                    "package_id": package_id,
-                    "delivery_note_status": "found",
-                    "tracking_status": "found",
-                    "tiktok_status": "dry_run",
-                    "detail": "Tracking found, but TikTok update was not requested.",
-                }
-            )
-            continue
-
-        ok, detail = send_tracking_to_tiktok(order_id, package_id, tracking_number, carrier, env, env_path)
-        if ok:
-            note.update({"tiktok_status": "fulfilled", "fulfilled_at": now_utc(), "tiktok_api_path": detail})
-            rows.append(
-                {
-                    "order_id": order_id,
-                    "package_id": package_id,
-                    "delivery_note_status": "found",
-                    "tracking_status": "found",
-                    "tiktok_status": "fulfilled",
-                    "detail": "Tracking handed back to TikTok Shop.",
-                }
-            )
-        else:
-            note.update({"tiktok_status": "failed", "last_tiktok_error": detail, "last_tiktok_attempt_at": now_utc()})
-            rows.append(
-                {
-                    "order_id": order_id,
-                    "package_id": package_id,
-                    "delivery_note_status": "found",
-                    "tracking_status": "found",
-                    "tiktok_status": "failed",
-                    "detail": detail,
-                }
-            )
-            issue_already_reported = bool(note.get("tiktok_issue_reported"))
-            if args.create_issues and not issue_already_reported:
-                create_issue(
-                    f"TikTok tracking update failed ({order_id})",
-                    "A Libri tracking number was found, but TikTok fulfillment update failed. No customer address data is included in this issue. Check the workflow logs and .automation/libri_order_state.json for the technical status.",
-                )
-                note["tiktok_issue_reported"] = now_utc()
-            if not issue_already_reported:
-                failures += 1
+        rows.append(
+            {
+                "order_id": order_id,
+                "package_id": package_id,
+                "delivery_note_status": "found",
+                "tracking_status": "found",
+                "tiktok_status": "not_updated",
+                "detail": "Tracking found. This script is monitoring only and never writes to TikTok.",
+            }
+        )
 
     save_state(state_path, state)
     write_summary(output_dir / "summary.csv", rows)

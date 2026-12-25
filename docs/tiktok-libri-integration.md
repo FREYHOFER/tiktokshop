@@ -30,23 +30,10 @@ has completed successfully.
 
 ## Order and tracking workflow
 
-Workflow: `.github/workflows/tiktok-order-automation.yml`
-
-Schedule: every 15 minutes (`*/15 * * * *`), relevant pushes, and manual dispatch.
-
-Steps:
-1. Refresh TikTok access token.
-2. Run the read-only TikTok/Libri integration audit.
-3. Fetch pending TikTok orders and prepare Libri order packages.
-4. Submit prepared orders to Libri when the Libri verification step passes.
-5. Check Libri order-history and delivery-note pages, confirm that submitted orders appear in Libri, and, when a tracking number is found, send tracking back to TikTok Shop.
-6. Upload audit artifacts and persist local state in `.automation/order_state.json` and `.automation/libri_order_state.json`.
-
-## Duplicate protection
-
-`.automation/libri_order_state.json` provides duplicate protection for Libri submissions. Before a Libri order is submitted, `scripts/libri_customer_submit.py` checks whether the TikTok order ID is already recorded as `submitted`. If yes, it skips the order. This persisted state is not, by itself, proof that the workflow is currently healthy; use real Actions run logs for that decision.
-
-Packages with `automation_status` starting with `prepared` are auto-submitted. If a package has warnings, the Libri submitter still validates EANs and customer fields before final submission; hard data problems fail the workflow and create an issue instead of silently leaving the order unplaced.
+Workflow: `.github/workflows/tiktok-order-automation.yml`. It is read only
+(shadow) by default; scheduled runs can never write. Data flow, duplicate
+protection, limits, kill switch, alarm handling and the go-live checklist are in
+[hybrid-automation.md](hybrid-automation.md).
 
 ## Required secrets
 
@@ -73,16 +60,15 @@ Recommended for stable operation:
 
 ## What is still not fully automatic
 
-Affiliate/sample checks depend on TikTok Affiliate API access and scopes. The daily audit probes likely endpoints, but it cannot approve samples or read the Affiliate Center unless the app is allowed to access those APIs.
-
-Libri Lieferschein detection checks the Mein.Libri order-history page, the Lieferscheine/Gutschriftanzeigen page, and shipment pages. If the defaults do not cover the account view, set `LIBRI_DELIVERY_NOTE_URLS` to the exact pages from the browser after login. A submitted order that has no matching Lieferschein after the grace period fails the workflow and creates an issue instead of staying silent.
-
-TikTok tracking handback uses the official package ship endpoint by default. If the account requires a different endpoint or payload, set `TIKTOK_SHIP_PACKAGE_PATH_TEMPLATE` and `TIKTOK_SHIPPING_PROVIDER_ID`.
+Everything that writes to Mein.Libri or TikTok fulfilment needs a manual,
+confirmed live dispatch. Affiliate/sample approval stays manual.
 
 ## Scripts
 
-- `scripts/tiktok_order_automation.py`: reads TikTok orders and prepares Libri packages.
-- `scripts/libri_customer_submit.py`: submits a prepared package to Libri with duplicate-state protection.
-- `scripts/submit_clean_prepared_libri_orders.py`: submits prepared packages after Libri-side validation.
-- `scripts/libri_lieferschein_sync.py`: checks Libri documents, extracts tracking, and updates TikTok fulfillment.
-- `scripts/tiktok_shop_integration_audit.py`: read-only audit for orders, products/listings, affiliate/sample readiness, Libri login, and Lieferschein pages.
+- `scripts/order_pipeline.py`: the order workflow (read, check, order, tracking, report, alarm).
+- `scripts/order_safety.py`: kill switch, live gate, transport write guard, masking.
+- `scripts/libri_customer_submit.py`: Libri checkout steps; refuses to run without the live variables.
+- `scripts/sync_libri_tracking_to_tiktok.py`: strict delivery-note matching used by the pipeline.
+- `scripts/tiktok_order_automation.py`: TikTok API client and local package preparation.
+- `scripts/libri_lieferschein_sync.py`: manual read-only delivery-note monitoring.
+- `scripts/tiktok_shop_integration_audit.py`: manual read-only integration audit.

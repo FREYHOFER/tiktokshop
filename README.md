@@ -107,8 +107,9 @@ der Workflow-Dateien und der tatsächlichen Läufe im GitHub-Actions-Tab zu prü
 nicht anhand älterer README-Texte oder pausierter lokaler Aufgaben.
 
 - **Bestellungen und Tracking:** `.github/workflows/tiktok-order-automation.yml`
-  läuft alle 15 Minuten. Er bereitet neue Bestellungen vor, übermittelt verifizierte
-  Kundenbestellungen an Libri und synchronisiert verfügbare Trackingdaten zu TikTok.
+  liest und prüft standardmäßig nur (Shadow). Live-Schreibzugriffe gibt es nur
+  manuell, mit Freigabe-Variable und für eine benannte Bestellung. Ablauf,
+  Kill-Switch und Go-live: [docs/hybrid-automation.md](docs/hybrid-automation.md).
 - **Bestandsabgleich:** `.github/workflows/tiktok-inventory-update.yml` läuft täglich.
 - **Katalogrotation:** `.github/workflows/tiktok-weekly-catalog-rotation.yml` läuft
   wöchentlich live; manuelle Läufe sind standardmäßig Dry-Runs.
@@ -140,7 +141,7 @@ Workflow-Lauf ist weiterhin der notwendige Betriebsnachweis.
 Der Libri-Login öffnet für jeden Versuch eine neue Sitzung und wiederholt eine
 vorübergehend abgewiesene Anmeldung mit wachsender Wartezeit. Die Protokolle
 unterscheiden eine zurückgegebene Loginseite, HTTP-Fehler und Verbindungsfehler,
-ohne Zugangsdaten oder Seiteninhalte auszugeben. Erst nach fünf fehlgeschlagenen
+ohne Zugangsdaten oder Seiteninhalte auszugeben. Erst nach zwei fehlgeschlagenen
 Versuchen wird der Workflow sicher vor TikTok-Schreibaktionen beendet.
 
 Die früheren lokalen Codex-Automationen um 08:30, 09:00 und 18:00 Uhr sind
