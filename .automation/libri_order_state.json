@@ -110,7 +110,8 @@
       ],
       "package_id": "1154784165025585791",
       "source": "order_pipeline.py",
-      "status": "attempted"
+      "status": "submitted",
+      "submitted_at": "2026-12-25T13:20:35+00:00"
     }
   },
   "meta": {
