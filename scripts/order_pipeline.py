@@ -242,6 +242,38 @@ class LibriAdapter:
                     return "found"
         return "not_found"
 
+    def history_diagnostics(self, order_id: str, libri_order_number: str) -> list[str]:
+        """Page structure only (class and field names, counts), safe for public logs."""
+        queries = {"unfiltered": {"filter[date_interval]": "long", "filter[order_type]": "c", "ps": "200"}}
+        for name in ("customer_order_position_code", "customer_order_code"):
+            queries[name] = {**queries["unfiltered"], f"filter[{name}]": order_id}
+        urls = {label: f"{ORDERS_URL}?{urllib.parse.urlencode(q)}" for label, q in queries.items()}
+        if libri_order_number.isdigit():
+            urls["detail"] = f"https://www.mein.libri.de/Auftrag/auftraege/{libri_order_number}"
+        lines = []
+        for label, url in urls.items():
+            try:
+                final_url, body = fetch(self.opener(), url)
+            except Exception as exc:
+                lines.append(f"{label}: {type(exc).__name__} {getattr(exc, 'code', '')}")
+                continue
+            visible = re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", body)
+            classes: dict[str, int] = {}
+            for value in re.findall(r"""<(?:td|th|tr|table)\b[^>]*class=["']([^"']+)["']""", body):
+                for name in value.split():
+                    classes[name] = classes.get(name, 0) + 1
+            lines.append(
+                f"{label}: path={re.sub(r'[0-9]+', 'N', urllib.parse.urlsplit(final_url).path)} "
+                f"bytes={len(body)} rows={len(re.findall(r'<tr', body))} "
+                f"order_links={len(set(re.findall(r'/Auftrag/auftraege/([0-9]+)', body)))} "
+                f"known_id_in_text={order_id in visible} known_id_in_html={order_id in body} "
+                f"snippets={sorted(set(re.findall(r'snippet[A-Za-z]+', body)))[:12]} classes={classes}"
+            )
+            if label == "unfiltered":
+                names = sorted(set(re.findall(r"""<(?:input|select)\b[^>]*name=["'](filter[^"']*)["']""", body)))
+                lines.append(f"filter_fields={names}")
+        return lines
+
     def product(self, ean: str) -> tuple[float | None, int | None]:
         _, body = fetch(self.opener(), PRODUCT_URL.format(ean=ean))
         path = self.work_dir / f"{ean}.html"
@@ -363,6 +395,9 @@ class Pipeline:
         else:
             self.report.libri_check = f"history_check_failed(known={positive},bogus={negative})"
             self.report.errors.append("libri_history_check_failed")
+            number = clean(self.submissions()[known[-1][1]].get("libri_order_number"))
+            for line in self.libri.history_diagnostics(known[-1][1], number):
+                print(f"libri-diag {line}")
 
     def product_reasons(self, items: dict) -> list[str]:
         reasons = []
