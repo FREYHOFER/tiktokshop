@@ -246,52 +246,36 @@ class LibriAdapter:
     def history_diagnostics(self, order_id: str) -> list[str]:
         """Page structure only (class and field names, counts), safe for public logs."""
         today = dt.date.today()
-        start = (today - dt.timedelta(days=365)).strftime("%d.%m.%Y")
-        end = today.strftime("%d.%m.%Y")
+        query = urllib.parse.urlencode({
+            "freshSearch": "1", "ps": "200", "filter[order_type]": "c",
+            "filter[date_start]": (today - dt.timedelta(days=365)).strftime("%d.%m.%Y"),
+            "filter[date_end]": today.strftime("%d.%m.%Y"),
+        })
+        _, page = fetch(self.opener(), f"{ORDERS_URL}?{query}")
+        state_path = Path(".automation/order_state.json")
+        ids = set(json.loads(state_path.read_text(encoding="utf-8")).get("prepared_orders", {})) | {order_id}
         lines = []
-        detail_paths: list[str] = []
-
-        def probe(label: str, params: dict) -> None:
-            query = {"freshSearch": "1", "ps": "200", **params}
-            try:
-                _, page = fetch(self.opener(), f"{ORDERS_URL}?{urllib.parse.urlencode(query)}")
-            except Exception as exc:
-                lines.append(f"{label}: {getattr(exc, 'code', type(exc).__name__)}")
-                return
-            rows = re.findall(r"(?is)<tr[^>]*class=.[^>]*item[^>]*>(.*?)</tr>", page)
-            dates = re.findall(r"(?is)<td[^>]*column-date(?![_a-z])[^>]*>\s*([0-9.]+)", page)
-            pages = set(re.findall(r"[?&]p=([0-9]+)", html.unescape(page)))
-            lines.append(f"{label}: rows={len(rows)} dates={dates[:1]}..{dates[-1:]} paging={len(pages)}")
-            for href in re.findall(r"""href=["']([^"']*auftraege[^"']*)""", page):
-                path = urllib.parse.urlsplit(urllib.parse.urljoin(ORDERS_URL, html.unescape(html.unescape(href)))).path
-                if path not in detail_paths:
-                    detail_paths.append(path)
-
-        probe("bare", {})
-        for order_type in ("s", "c"):
-            t = {"filter[order_type]": order_type}
-            probe(f"type={order_type}", t)
-            for interval in ("veryshort", "long"):
-                probe(f"type={order_type} {interval}", {**t, "filter[date_interval]": interval})
-            probe(f"type={order_type} span", {**t, "filter[date_start]": start, "filter[date_end]": end})
-            probe(f"type={order_type} position=bogus", {**t, "filter[customer_order_position_code]": BOGUS_REFERENCE})
-            probe(f"type={order_type} position=known", {**t, "filter[customer_order_position_code]": order_id})
-        probe("position=known", {"filter[customer_order_position_code]": order_id})
-        probe("position=known_full", {"filter[customer_order_position_code]": f"{order_id}; tiktokshop"})
-        probe("start_only", {"filter[date_start]": start})
-
-        found = 0
-        lines.append(f"detail_links={len(detail_paths)}")
-        for path in detail_paths[:12]:
+        for row in re.findall(r"(?is)<tr[^>]*class=.[^>]*item[^>]*>(.*?)</tr>", page):
+            date = re.findall(r"(?is)<td[^>]*column-date(?![_a-z])[^>]*>\s*([0-9.]+)", row)
+            href = re.findall(r"""href=["']([^"']*auftraege[^"']*)""", row)
+            if not href:
+                lines.append(f"row {date} without link")
+                continue
+            path = urllib.parse.urlsplit(urllib.parse.urljoin(ORDERS_URL, html.unescape(html.unescape(href[0])))).path
             try:
                 _, detail = fetch(self.opener(), "https://www.mein.libri.de" + path)
-            except Exception:
+            except Exception as exc:
+                lines.append(f"row {date} detail {getattr(exc, 'code', type(exc).__name__)}")
                 continue
             cells = re.findall(r"""(?is)<td[^>]*column-custom_order_position_code[^>]*>(.*?)</td>""", detail)
             texts = [" ".join(re.sub(r"<[^>]+>", " ", html.unescape(c)).split()) for c in cells]
-            found += 1
-            lines.append(f"detail cells={len(texts)} lengths={[len(t) for t in texts][:5]} "
-                         f"tiktokshop={sum('tiktokshop' in t for t in texts)}")
+            whole = re.sub(r"<[^>]+>", " ", html.unescape(detail))
+            lines.append(
+                f"row {date} lengths={[len(t) for t in texts]} digit_runs={[[len(d) for d in re.findall(r'[0-9]{6,}', t)] for t in texts]} "
+                f"tiktok_in_cell={['tiktok' in t.lower() for t in texts]} tiktok_on_page={'tiktok' in whole.lower()} "
+                f"state_orders_in_cells={sorted({safety.mask_id(i) for i in ids for t in texts if i[:14] in t})} "
+                f"state_orders_on_page={sorted({safety.mask_id(i) for i in ids if i[:14] in detail})}"
+            )
         return lines
 
     def product(self, ean: str) -> tuple[float | None, int | None]:
