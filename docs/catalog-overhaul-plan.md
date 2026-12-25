@@ -35,3 +35,5 @@
 - CLI: `collect_libri_candidates.py --preset tiktok-daily` (300 Kandidaten, 50 je Quelle), `rotate_tiktok_catalog.py --preset tiktok-daily` (hart max. 3 neue Titel).
 - Fetch-Limit 300 und Pipeline-Limit 100 setzt der Workflow.
 - Unverändert: Dark Romance/Spice nur Review, Pre-Release aus, Never-Sold erst nach >90 Tagen Listing-Alter.
+- Befund Dry Run 25.12.: Bei Limit 300 füllen BookTok (58) und Bestseller (242) alles; Novitäten fallen im Preset weg.
+- Befund Dry Run 25.12.: Alle grünen Verlage brauchen eine Hersteller-ID in TIKTOK_MANUFACTURER_IDS_JSON, sonst bricht die Planung ab (zuerst: cbj).

@@ -235,7 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source-group", action="append", default=[], help="Optional Libri source group filter, for example Novitaeten. Can be repeated.")
     parser.add_argument("--source-krz", action="append", default=[], help="Optional exact Libri source code filter, for example NOVBH. Can be repeated.")
     parser.add_argument("--source-label", action="append", default=[], help="Optional exact Libri source label filter. Can be repeated.")
-    parser.add_argument("--preset", choices=["", "tiktok-daily"], default="", help="tiktok-daily: BookTok lists first, then fiction new releases and bestsellers (same-day candidates).")
+    parser.add_argument("--preset", choices=["", "tiktok-daily"], default="", help="tiktok-daily: BookTok lists, then fiction bestsellers, then new releases, cut at --limit (same-day candidates).")
     return parser
 
 
