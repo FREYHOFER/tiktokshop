@@ -13,6 +13,13 @@ on:
         description: "Maximum number of titles to replace (hard cap: 3)"
         type: number
         default: 3
+      preset:
+        description: "Opt-in: tiktok-daily adds BookTok sources and higher search limits (cap stays 3)"
+        type: choice
+        options:
+          - none
+          - tiktok-daily
+        default: none
 
 # All Mein.Libri jobs share one group: Libri rejects parallel/rapid logins.
 # queue: max keeps waiting runs instead of replacing the older pending one.
@@ -30,6 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: shop
     timeout-minutes: 120
+    env:
+      # Scheduled runs never use a preset.
+      PRESET: ${{ github.event_name == 'workflow_dispatch' && inputs.preset || 'none' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -103,34 +113,45 @@ jobs:
 
       - name: Collect current Libri new releases
         run: |
+          if [ "$PRESET" = "tiktok-daily" ]; then
+            selection=(--preset tiktok-daily)
+          else
+            selection=(
+              --limit 100
+              --limit-per-source 20
+              --source-label libri_novitaeten_belletristik_hardcover
+              --source-label libri_novitaeten_belletristik_taschenbuch
+              --source-label libri_novitaeten_krimi
+              --source-label libri_novitaeten_scifi_fantasy
+              --source-label libri_novitaeten_kinder_jugendbuch
+            )
+          fi
           python scripts/collect_libri_candidates.py \
             --env .env \
             --output outputs/weekly_catalog_rotation/libri_new_releases.csv \
-            --limit 100 \
-            --limit-per-source 20 \
-            --source-label libri_novitaeten_belletristik_hardcover \
-            --source-label libri_novitaeten_belletristik_taschenbuch \
-            --source-label libri_novitaeten_krimi \
-            --source-label libri_novitaeten_scifi_fantasy \
-            --source-label libri_novitaeten_kinder_jugendbuch
+            "${selection[@]}"
 
       - name: Fetch Libri product pages
         run: |
+          limit=100
+          if [ "$PRESET" = "tiktok-daily" ]; then limit=300; fi
           python scripts/fetch_libri_product_pages.py \
             --env .env \
             --isbn-csv outputs/weekly_catalog_rotation/libri_new_releases.csv \
             --output-dir outputs/weekly_catalog_rotation/libri_pages \
-            --limit 100
+            --limit "$limit"
 
       - name: Build checked TikTok upload workbook
         run: |
+          limit=30
+          if [ "$PRESET" = "tiktok-daily" ]; then limit=100; fi
           python scripts/tiktok_libri_pipeline.py \
             --workspace . \
             --detail-glob "outputs/weekly_catalog_rotation/libri_pages/*.html" \
             --bestseller-pdf none.pdf \
             --manual-csv outputs/weekly_catalog_rotation/libri_new_releases.csv \
             --output-dir outputs/weekly_catalog_rotation/upload_pack \
-            --limit 30
+            --limit "$limit"
 
       - name: Plan catalog rotation
         id: plan
@@ -151,6 +172,7 @@ jobs:
             "--stop-on-error"
              "--allow-create-without-retire"
           )
+          if [ "$PRESET" = "tiktok-daily" ]; then args+=("--preset" "tiktok-daily"); fi
           python scripts/rotate_tiktok_catalog.py "${args[@]}"
 
           python - <<'PY'
@@ -181,7 +203,10 @@ jobs:
         env:
           PAIR_COUNT: ${{ steps.plan.outputs.pair_count }}
         run: |
+          preset_args=()
+          if [ "$PRESET" = "tiktok-daily" ]; then preset_args=(--preset tiktok-daily); fi
           python scripts/rotate_tiktok_catalog.py \
+            "${preset_args[@]}" \
             --env .env \
             --new-workbook outputs/weekly_catalog_rotation/upload_pack/tiktok_upload_green.xlsx \
             --output-root outputs/catalog_rotation \

@@ -27,3 +27,11 @@
 - Dark Romance/Spice/Erotik bleibt "review" (kein automatischer Upload) bis zur Entscheidung.
 - Pre-Release ist aus (--prerelease-days 0); Listing mit Menge 0 ist noch nicht gegen TikTok geprüft.
 - "Nie verkauft" greift nur mit first_listed_date älter als 90 Tage; ohne Listungsalter bleibt der Titel.
+
+## Preset tiktok-daily (Opt-in, nicht aktiviert)
+
+- Workflow: nur manueller Dispatch mit `preset=tiktok-daily` (Default `none`); der Wochen-Cron nutzt nie ein Preset.
+- Dry Run: `gh workflow run tiktok-weekly-catalog-rotation.yml -f preset=tiktok-daily -f dry_run=true`
+- CLI: `collect_libri_candidates.py --preset tiktok-daily` (300 Kandidaten, 50 je Quelle), `rotate_tiktok_catalog.py --preset tiktok-daily` (hart max. 3 neue Titel).
+- Fetch-Limit 300 und Pipeline-Limit 100 setzt der Workflow.
+- Unverändert: Dark Romance/Spice nur Review, Pre-Release aus, Never-Sold erst nach >90 Tagen Listing-Alter.

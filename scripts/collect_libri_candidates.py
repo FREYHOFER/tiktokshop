@@ -18,6 +18,9 @@ from fetch_libri_product_pages import fetch, login  # noqa: E402
 
 
 BASE_URL = "https://www.mein.libri.de/Bestellen/Bestseller.html"
+# Opt-in only (--preset tiktok-daily); explicit --limit/--limit-per-source still win.
+TIKTOK_DAILY_LIMIT = 300
+TIKTOK_DAILY_LIMIT_PER_SOURCE = 50
 
 
 @dataclass(frozen=True)
@@ -133,7 +136,17 @@ def parse_article_blocks(decoded_html: str, source: Source, page: int, page_size
     return rows
 
 
+def apply_preset(args: argparse.Namespace) -> None:
+    """Fill the search limits that were not passed explicitly."""
+    daily = getattr(args, "preset", "") == "tiktok-daily"
+    if args.limit is None:
+        args.limit = TIKTOK_DAILY_LIMIT if daily else 1000
+    if args.limit_per_source is None:
+        args.limit_per_source = TIKTOK_DAILY_LIMIT_PER_SOURCE if daily else 0
+
+
 def collect(args: argparse.Namespace) -> list[dict[str, str | int]]:
+    apply_preset(args)
     opener = login(Path(args.env))
     collected: dict[str, dict[str, str | int]] = {}
     if getattr(args, "preset", "") == "tiktok-daily" and not (args.source_group or args.source_krz or args.source_label):
@@ -216,9 +229,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Collect Libri bestseller candidate ISBNs.")
     parser.add_argument("--env", default=".env")
     parser.add_argument("--output", default="outputs/research_1000/libri_candidate_1000.csv")
-    parser.add_argument("--limit", type=int, default=1000)
+    parser.add_argument("--limit", type=int, default=None, help="Max candidates (default 1000; 300 with tiktok-daily).")
     parser.add_argument("--page-size", type=int, default=50)
-    parser.add_argument("--limit-per-source", type=int, default=0, help="Optional max candidates retained from each selected source.")
+    parser.add_argument("--limit-per-source", type=int, default=None, help="Optional max candidates retained from each selected source (default unlimited; 50 with tiktok-daily).")
     parser.add_argument("--source-group", action="append", default=[], help="Optional Libri source group filter, for example Novitaeten. Can be repeated.")
     parser.add_argument("--source-krz", action="append", default=[], help="Optional exact Libri source code filter, for example NOVBH. Can be repeated.")
     parser.add_argument("--source-label", action="append", default=[], help="Optional exact Libri source label filter. Can be repeated.")

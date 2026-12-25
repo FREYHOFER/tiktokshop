@@ -53,6 +53,8 @@ DEFAULT_WARNING_ATTRIBUTE_ID = "102277"
 DEFAULT_WARNING_NO_VALUE_ID = "1000059"
 DEFAULT_CURRENCY = "EUR"
 DATA_START_ROW = 7
+TIKTOK_DAILY_MAX_NEW = 3
+TIKTOK_DAILY_MIN_NEVER_SOLD_AGE_DAYS = 90
 LOG_FIELDS = [
     "timestamp_utc",
     "phase",
@@ -753,7 +755,18 @@ def pair_rotation(new_rows: list[NewProductRow], retire_candidates: list[RetireC
     return new_rows[:pair_count], retire_candidates[:pair_count]
 
 
+def apply_preset(args: argparse.Namespace) -> None:
+    """Enforce the tiktok-daily limits; other flags cannot loosen them."""
+    if args.preset != "tiktok-daily":
+        return
+    # replace_count <= 0 would otherwise mean "no limit".
+    requested = args.replace_count if args.replace_count > 0 else TIKTOK_DAILY_MAX_NEW
+    args.replace_count = min(requested, TIKTOK_DAILY_MAX_NEW)
+    args.retire_never_sold_min_age_days = max(args.retire_never_sold_min_age_days, TIKTOK_DAILY_MIN_NEVER_SOLD_AGE_DAYS)
+
+
 def run(args: argparse.Namespace) -> int:
+    apply_preset(args)
     env_path = Path(args.env)
     env = load_env_file(env_path)
     args.manufacturer_id = clean(args.manufacturer_id or env.get("TIKTOK_MANUFACTURER_ID"))
@@ -843,6 +856,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-row", type=int, default=DATA_START_ROW)
     parser.add_argument("--new-scan-limit", type=int, default=200, help="Max workbook rows to inspect.")
     parser.add_argument("--replace-count", type=int, default=10, help="Max titles to rotate.")
+    parser.add_argument("--preset", choices=["", "tiktok-daily"], default="", help="tiktok-daily: hard cap of 3 new titles per run.")
     parser.add_argument("--live", action="store_true", help="Perform TikTok writes. Without this flag only an audit plan is written.")
     parser.add_argument("--save-mode", choices=["AS_DRAFT", "LISTING"], default="AS_DRAFT")
     parser.add_argument("--allow-create-without-retire", action="store_true")
