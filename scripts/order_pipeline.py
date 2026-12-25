@@ -245,49 +245,56 @@ class LibriAdapter:
 
     def history_diagnostics(self, order_id: str) -> list[str]:
         """Page structure only (class and field names, counts), safe for public logs."""
-        def shape(value: str) -> str:
-            return re.sub(r"[0-9]+", "N", value)
-
-        _, body = fetch(self.opener(), f"{ORDERS_URL}?filter%5BfreshSearch%5D=1&ps=200")
+        _, body = fetch(self.opener(), ORDERS_URL)
         decoded = html.unescape(body)
         lines = []
-        for attrs, inner in re.findall(r"(?is)<form([^>]*)>(.*?)</form>", decoded):
-            if "filter[" not in inner:
-                continue
-            fields = []
-            for tag in re.findall(r"(?is)<(?:input|select|button)\b[^>]*>", inner):
-                name = re.search(r"""\bname=["']([^"']*)""", tag)
-                kind = re.search(r"""\btype=["']([^"']*)""", tag)
-                value = re.search(r"""\bvalue=["']([^"']*)""", tag)
-                if name:
-                    shown = f"={value.group(1)}" if value and name.group(1).startswith("module_") else ""
-                    fields.append(f"{name.group(1)}:{kind.group(1) if kind else '-'}{shown}")
-            method = re.search(r"""method=["']([^"']*)""", attrs)
-            action = re.search(r"""action=["']([^"']*)""", attrs)
-            lines.append(f"form method={method.group(1) if method else 'get'} "
-                         f"action={shape(action.group(1)) if action else ''} fields={fields}")
-        rows = re.findall(r"(?is)<tr[^>]*class=.[^>]*item[^>]*>(.*?)</tr>", body)
-        hrefs = []
-        for row in rows:
-            cells = dict(re.findall(r"""(?is)<td[^>]*class=["'](column-[a-z_]+)[^"']*["'][^>]*>(.*?)</td>""", row))
-            text = {k: " ".join(re.sub(r"<[^>]+>", " ", v).split()) for k, v in cells.items()}
-            code = text.get("column-customer_order_code", "")
-            links = re.findall(r"""href=["']([^"']+)""", row)
-            hrefs += links[:1]
-            lines.append(f"row date={text.get('column-date', '')} code_len={len(code)} "
-                         f"code_has_tiktokshop={'tiktokshop' in code} code_is_order_id={order_id[:8] in code} "
-                         f"links={[shape(h) for h in links]}")
-        for href in hrefs[:5]:
-            url = urllib.parse.urljoin(ORDERS_URL, html.unescape(href))
+        radios = []
+        for tag in re.findall(r"(?is)<input\b[^>]*>", decoded):
+            name = re.search(r"""\bname=["']([^"']*)""", tag)
+            value = re.search(r"""\bvalue=["']([^"']*)""", tag)
+            if name and name.group(1) in {"filter[order_type]", "freshSearch", "ps"}:
+                checked = "*" if re.search(r"\bchecked\b", tag) else ""
+                radios.append(f"{name.group(1)}={value.group(1) if value else ''}{checked}")
+        lines.append(f"inputs {radios}")
+        types = [r.split("=")[1].rstrip("*") for r in radios if r.startswith("filter[order_type]")]
+        today = dt.date.today()
+        start = (today - dt.timedelta(days=365)).strftime("%d.%m.%Y")
+
+        def probe(label: str, order_type: str, position: str = "", code: str = "", year: bool = True) -> str:
+            query = [("freshSearch", "1"), ("ps", "200"), ("filter[date_interval]", ""),
+                     ("filter[date_start]", start if year else ""),
+                     ("filter[date_end]", today.strftime("%d.%m.%Y") if year else ""),
+                     ("filter[order_state]", ""), ("filter[german_publisher_number]", ""),
+                     ("filter[customer_order_position_code]", position), ("filter[customer_order_code]", code),
+                     ("filter[article_number]", ""), ("filter[order_type]", order_type)]
             try:
-                _, detail = fetch(self.opener(), url)
+                _, page = fetch(self.opener(), f"{ORDERS_URL}?{urllib.parse.urlencode(query)}")
             except Exception as exc:
-                lines.append(f"detail {type(exc).__name__} {getattr(exc, 'code', '')}")
-                continue
-            visible = re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", html.unescape(detail))
-            classes = sorted(set(re.findall(r"""<t[dh]\b[^>]*class=["'](column-[a-z_]+)""", detail)))
-            lines.append(f"detail bytes={len(detail)} tiktokshop_mentions={visible.count('tiktokshop')} "
-                         f"has_known_id={order_id in visible} columns={classes}")
+                return f"{label}: {type(exc).__name__} {getattr(exc, 'code', '')}"
+            rows = re.findall(r"(?is)<tr[^>]*class=.[^>]*item[^>]*>(.*?)</tr>", page)
+            dates = re.findall(r"(?is)<td[^>]*column-date(?![_a-z])[^>]*>\s*([0-9.]+)", page)
+            pages = set(re.findall(r"[?&]p=([0-9]+)", html.unescape(page)))
+            return f"{label}: rows={len(rows)} first={dates[:1]} last={dates[-1:]} paging={len(pages)}"
+
+        for order_type in types:
+            for year in (False, True):
+                lines.append(probe(f"type={order_type} year={year} all", order_type, year=year))
+            lines.append(probe(f"type={order_type} position=known", order_type, position=order_id))
+            lines.append(probe(f"type={order_type} position=bogus", order_type, position=BOGUS_REFERENCE))
+            lines.append(probe(f"type={order_type} code=known", order_type, code=order_id))
+
+        _, body = fetch(self.opener(), f"{ORDERS_URL}?freshSearch=1&ps=200")
+        for href in re.findall(r"""href=["']([^"']*auftraege[^"']*)""", body)[:2]:
+            path = urllib.parse.urlsplit(urllib.parse.urljoin(ORDERS_URL, html.unescape(html.unescape(href)))).path
+            for candidate in (path, path.rstrip("/")):
+                try:
+                    _, detail = fetch(self.opener(), "https://www.mein.libri.de" + candidate)
+                except Exception as exc:
+                    lines.append(f"detail {re.sub(r'[0-9]+', 'N', candidate)} {getattr(exc, 'code', type(exc).__name__)}")
+                    continue
+                classes = sorted(set(re.findall(r"""<t[dh]\b[^>]*class=["'](column-[a-z_]+)""", detail)))
+                lines.append(f"detail {re.sub(r'[0-9]+', 'N', candidate)} bytes={len(detail)} columns={classes}")
+                break
         return lines
 
     def product(self, ean: str) -> tuple[float | None, int | None]:
