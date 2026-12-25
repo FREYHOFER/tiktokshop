@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import re
@@ -242,36 +243,38 @@ class LibriAdapter:
                     return "found"
         return "not_found"
 
-    def history_diagnostics(self, order_id: str, libri_order_number: str) -> list[str]:
+    def history_diagnostics(self, order_id: str) -> list[str]:
         """Page structure only (class and field names, counts), safe for public logs."""
-        queries = {"unfiltered": {"filter[date_interval]": "long", "filter[order_type]": "c", "ps": "200"}}
-        for name in ("customer_order_position_code", "customer_order_code"):
-            queries[name] = {**queries["unfiltered"], f"filter[{name}]": order_id}
-        urls = {label: f"{ORDERS_URL}?{urllib.parse.urlencode(q)}" for label, q in queries.items()}
-        if libri_order_number.isdigit():
-            urls["detail"] = f"https://www.mein.libri.de/Auftrag/auftraege/{libri_order_number}"
+        today = dt.date.today()
+        span = {"filter[date_start]": (today - dt.timedelta(days=365)).strftime("%d.%m.%Y"),
+                "filter[date_end]": today.strftime("%d.%m.%Y")}
+        fresh = {"filter[freshSearch]": "1", "ps": "200"}
+        variants = {
+            "fresh": {**fresh},
+            "fresh_long": {**fresh, "filter[date_interval]": "long"},
+            "fresh_long_c": {**fresh, "filter[date_interval]": "long", "filter[order_type]": "c"},
+            "fresh_span": {**fresh, **span},
+            "fresh_span_position": {**fresh, **span, "filter[customer_order_position_code]": order_id},
+            "fresh_span_code": {**fresh, **span, "filter[customer_order_code]": order_id},
+            "fresh_long_position": {**fresh, "filter[date_interval]": "long",
+                                    "filter[customer_order_position_code]": order_id},
+            "fresh_span_position_full": {**fresh, **span,
+                                         "filter[customer_order_position_code]": f"{order_id}; tiktokshop"},
+        }
         lines = []
-        for label, url in urls.items():
-            try:
-                final_url, body = fetch(self.opener(), url)
-            except Exception as exc:
-                lines.append(f"{label}: {type(exc).__name__} {getattr(exc, 'code', '')}")
-                continue
-            visible = re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", body)
-            classes: dict[str, int] = {}
-            for value in re.findall(r"""<(?:td|th|tr|table)\b[^>]*class=["']([^"']+)["']""", body):
-                for name in value.split():
-                    classes[name] = classes.get(name, 0) + 1
+        for label, query in variants.items():
+            _, body = fetch(self.opener(), f"{ORDERS_URL}?{urllib.parse.urlencode(query)}")
+            decoded = html.unescape(body)
             lines.append(
-                f"{label}: path={re.sub(r'[0-9]+', 'N', urllib.parse.urlsplit(final_url).path)} "
-                f"bytes={len(body)} rows={len(re.findall(r'<tr', body))} "
-                f"order_links={len(set(re.findall(r'/Auftrag/auftraege/([0-9]+)', body)))} "
-                f"known_id_in_text={order_id in visible} known_id_in_html={order_id in body} "
-                f"snippets={sorted(set(re.findall(r'snippet[A-Za-z]+', body)))[:12]} classes={classes}"
+                f"{label}: item_rows={len(re.findall(r'<tr[^>]*class=.[^>]*item', body))} "
+                f"number_cells={len(re.findall(r'<td[^>]*column-order_number', body))} "
+                f"paging={len(set(re.findall(r'[?&]p=([0-9]+)', decoded)))}"
             )
-            if label == "unfiltered":
-                names = sorted(set(re.findall(r"""<(?:input|select)\b[^>]*name=["'](filter[^"']*)["']""", body)))
-                lines.append(f"filter_fields={names}")
+            if label == "fresh":
+                for name, options in re.findall(r"(?is)<select[^>]*name=.(filter[^\"']*).[^>]*>(.*?)</select>", decoded):
+                    values = re.findall(r"""(?is)<option[^>]*value=["']([^"']*)["'][^>]*>\s*([^<]*)""", options)
+                    if "publisher" not in name:
+                        lines.append(f"options {name}={[(v, t.strip()) for v, t in values]}")
         return lines
 
     def product(self, ean: str) -> tuple[float | None, int | None]:
@@ -395,8 +398,7 @@ class Pipeline:
         else:
             self.report.libri_check = f"history_check_failed(known={positive},bogus={negative})"
             self.report.errors.append("libri_history_check_failed")
-            number = clean(self.submissions()[known[-1][1]].get("libri_order_number"))
-            for line in self.libri.history_diagnostics(known[-1][1], number):
+            for line in self.libri.history_diagnostics(known[-1][1]):
                 print(f"libri-diag {line}")
 
     def product_reasons(self, items: dict) -> list[str]:
