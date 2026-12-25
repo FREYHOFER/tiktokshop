@@ -39,7 +39,7 @@ from tiktok_order_automation import (  # noqa: E402
 )
 
 ORDERS_URL = "https://www.mein.libri.de/Auftrag/Bestellungen.html"
-BOGUS_REFERENCE = "000000000000000000"
+HISTORY_DAYS = 365
 
 DEFAULT_MAX_ORDERS = 3
 DEFAULT_MAX_VALUE_EUR = 100.0
@@ -56,6 +56,8 @@ NEXT_STEPS = {
     "prepared_earlier_never_confirmed": "Aeltere Bestellung ohne bestaetigte Libri-Uebergabe: in Mein.Libri und Seller Center pruefen und ggf. von Hand bestellen.",
     "previous_submission_unconfirmed": "Libri-Uebergabe unklar: in Mein.Libri nach der TikTok-Order-ID suchen. Nie blind neu bestellen.",
     "libri_history_unknown": "Mein.Libri-Bestellhistorie konnte nicht sicher gelesen werden. Von Hand pruefen.",
+    "possible_duplicate_in_libri": "In Mein.Libri gibt es schon eine Bestellung mit gleichem Empfaenger und Titel. Vor jeder Bestellung pruefen.",
+    "libri_reference_not_readable": "Bestellt, aber die Referenz ist in Mein.Libri nicht wiederzufinden: dort pruefen.",
     "libri_history_check_failed": "Die Dublettenpruefung besteht den Selbsttest nicht. Live ist blockiert, bis der Parser angepasst ist.",
     "libri_login_failed": "Zugang unter https://www.mein.libri.de/Login.html pruefen; nicht in kurzer Folge wiederholen.",
     "tiktok_read_failed": "Run-Log pruefen; meist TikTok-Token erneuern (Secret TIKTOK_REFRESH_TOKEN im Environment shop).",
@@ -211,6 +213,7 @@ class LibriAdapter:
         self.gate = gate
         self.work_dir = work_dir
         self._opener = None
+        self._customer_orders: list[dict] | None = None
         self._login_error: BaseException | None = None
 
     def opener(self):
@@ -224,59 +227,75 @@ class LibriAdapter:
                 raise RuntimeError("libri_login_failed") from exc
         return self._opener
 
-    def history_lookup(self, order_id: str) -> str:
-        """'found', 'not_found' or 'unknown' for a customer order with this reference."""
-        for value in (order_id, f"{order_id}; tiktokshop"):
-            for name in ("customer_order_position_code", "customer_order_code"):
-                query = urllib.parse.urlencode(
-                    {"filter[date_interval]": "long", "filter[order_type]": "c", f"filter[{name}]": value, "ps": "200"}
-                )
-                final_url, body = fetch(self.opener(), f"{ORDERS_URL}?{query}")
-                if "Login.html" in final_url or "Mein.Libri - Login" in body:
-                    return "unknown"
-                if "snippetModuleOrderListOverview" not in body and not re.search(r"(?is)<title>[^<]*Bestellungen", body):
-                    return "unknown"
-                cells = re.findall(
-                    r"""(?is)<td[^>]*class=["'][^"']*column-order_number[^"']*["'][^>]*>(.*?)</td>""", body
-                )
-                if any(re.search(r"\d{3,}", re.sub(r"<[^>]+>", " ", cell)) for cell in cells):
-                    return "found"
-        return "not_found"
+    def customer_orders(self) -> list[dict]:
+        """Every Libri customer order of the last year, read from its detail page.
 
-    def history_diagnostics(self, order_id: str) -> list[str]:
-        """Page structure only (class and field names, counts), safe for public logs."""
+        Libri's reference filter finds nothing and its date presets only reach 30
+        days, so the list is read with an explicit date range and matched here.
+        Raises if anything is incomplete: then nothing may be ordered.
+        """
+        if self._customer_orders is not None:
+            return self._customer_orders
         today = dt.date.today()
         query = urllib.parse.urlencode({
             "freshSearch": "1", "ps": "200", "filter[order_type]": "c",
-            "filter[date_start]": (today - dt.timedelta(days=365)).strftime("%d.%m.%Y"),
+            "filter[date_start]": (today - dt.timedelta(days=HISTORY_DAYS)).strftime("%d.%m.%Y"),
             "filter[date_end]": today.strftime("%d.%m.%Y"),
         })
-        _, page = fetch(self.opener(), f"{ORDERS_URL}?{query}")
-        state_path = Path(".automation/order_state.json")
-        ids = set(json.loads(state_path.read_text(encoding="utf-8")).get("prepared_orders", {})) | {order_id}
-        lines = []
-        for row in re.findall(r"(?is)<tr[^>]*class=.[^>]*item[^>]*>(.*?)</tr>", page):
-            date = re.findall(r"(?is)<td[^>]*column-date(?![_a-z])[^>]*>\s*([0-9.]+)", row)
-            href = re.findall(r"""href=["']([^"']*auftraege[^"']*)""", row)
-            if not href:
-                lines.append(f"row {date} without link")
-                continue
-            path = urllib.parse.urlsplit(urllib.parse.urljoin(ORDERS_URL, html.unescape(html.unescape(href[0])))).path
-            try:
-                _, detail = fetch(self.opener(), "https://www.mein.libri.de" + path)
-            except Exception as exc:
-                lines.append(f"row {date} detail {getattr(exc, 'code', type(exc).__name__)}")
-                continue
-            cells = re.findall(r"""(?is)<td[^>]*column-custom_order_position_code[^>]*>(.*?)</td>""", detail)
-            texts = [" ".join(re.sub(r"<[^>]+>", " ", html.unescape(c)).split()) for c in cells]
-            whole = re.sub(r"<[^>]+>", " ", html.unescape(detail))
-            lines.append(
-                f"row {date} lengths={[len(t) for t in texts]} digit_runs={[[len(d) for d in re.findall(r'[0-9]{6,}', t)] for t in texts]} "
-                f"tiktok_in_cell={['tiktok' in t.lower() for t in texts]} tiktok_on_page={'tiktok' in whole.lower()} "
-                f"state_orders_in_cells={sorted({safety.mask_id(i) for i in ids for t in texts if i[:14] in t})} "
-                f"state_orders_on_page={sorted({safety.mask_id(i) for i in ids if i[:14] in detail})}"
-            )
-        return lines
+        final_url, page = fetch(self.opener(), f"{ORDERS_URL}?{query}")
+        if "Login.html" in final_url or "snippetModuleOrderListOverview" not in page:
+            raise RuntimeError("libri order list unreadable")
+        rows = re.findall(r"""(?is)<tr[^>]*class=["'][^"']*\bitem\b[^"']*["'][^>]*>(.*?)</tr>""", page)
+        if len(rows) >= 200 or re.search(r"[?&]p=[2-9]", html.unescape(page)):
+            raise RuntimeError("libri order list has more than one page")
+        orders = []
+        for row in rows:
+            date = re.search(r"""(?is)<td[^>]*column-date(?![_a-z])[^>]*>\s*(\d\d\.\d\d\.\d{4})""", row)
+            href = re.search(r"""href=["']([^"']*auftraege[^"']*)""", row)
+            if not date or not href:
+                raise RuntimeError("libri order row unreadable")
+            target = urllib.parse.urljoin(ORDERS_URL, html.unescape(html.unescape(href.group(1))))
+            path = urllib.parse.urlsplit(target).path
+            _, detail = fetch(self.opener(), "https://www.mein.libri.de" + path)
+
+            def cells(column: str) -> list[str]:
+                found = re.findall(rf"(?is)<td[^>]*{column}[^>]*>(.*?)</td>", detail)
+                return [" ".join(re.sub(r"<[^>]+>", " ", html.unescape(c)).split()) for c in found]
+
+            references = cells("column-custom_order_position_code")
+            eans = set(re.findall(r"97[89]\d{10}", " ".join(cells("column-article_number"))))
+            if not references or not eans:
+                raise RuntimeError("libri order detail unreadable")
+            orders.append({
+                "date": dt.datetime.strptime(date.group(1), "%d.%m.%Y").date(),
+                "references": references,
+                "eans": eans,
+                "words": set(tracking.normalized_text(
+                    re.sub(r"<[^>]+>", " ", html.unescape(detail))).split()),
+            })
+        self._customer_orders = orders
+        return orders
+
+    def forget_customer_orders(self) -> None:
+        self._customer_orders = None
+
+    def history_lookup(self, order_id: str, recipient: str = "", eans: set | None = None) -> str:
+        """'found' (reference), 'possible' (same recipient and title), 'not_found' or 'unknown'."""
+        try:
+            orders = self.customer_orders()
+        except Exception:
+            return "unknown"
+        for order in orders:
+            for reference in order["references"]:
+                for digits in re.findall(r"\d{14,}", reference):
+                    # Libri may cut long references short.
+                    if order_id.startswith(digits) or digits.startswith(order_id):
+                        return "found"
+        name = set(tracking.normalized_text(recipient).split())
+        for order in orders:
+            if name and name <= order["words"] and (eans or set()) & order["eans"]:
+                return "possible"
+        return "not_found"
 
     def product(self, ean: str) -> tuple[float | None, int | None]:
         _, body = fetch(self.opener(), PRODUCT_URL.format(ean=ean))
@@ -382,25 +401,31 @@ class Pipeline:
         return details
 
     def canary(self) -> None:
-        """Prove the duplicate search can find a known order and rejects a bogus one."""
+        """Prove the duplicate check can see an order we know we placed."""
+        oldest = dt.date.today() - dt.timedelta(days=HISTORY_DAYS - 5)
         known = sorted(
-            (entry.get("submitted_at") or "", order_id)
-            for order_id, entry in self.submissions().items()
-            if entry.get("status") == "submitted"
+            (entry["submitted_at"][:10], set(entry["eans"]))
+            for entry in self.submissions().values()
+            if entry.get("status") == "submitted" and entry.get("eans")
+            and entry.get("submitted_at", "")[:10] >= oldest.isoformat()
         )
+        try:
+            orders = self.libri.customer_orders()
+        except Exception as exc:
+            if str(exc) == "libri_login_failed":
+                raise
+            self.report.libri_check = "history_unreadable"
+            self.report.errors.append("libri_history_check_failed")
+            return
         if not known:
-            self.libri.opener()
             self.report.libri_check = "login_ok_history_uncalibrated"
             return
-        positive = self.libri.history_lookup(known[-1][1])
-        negative = self.libri.history_lookup(BOGUS_REFERENCE)
-        if (positive, negative) == ("found", "not_found"):
+        date, eans = dt.date.fromisoformat(known[-1][0]), known[-1][1]
+        if any(eans & order["eans"] and abs((order["date"] - date).days) <= 1 for order in orders):
             self.report.libri_check = "ok"
         else:
-            self.report.libri_check = f"history_check_failed(known={positive},bogus={negative})"
+            self.report.libri_check = f"history_check_failed(known_order_missing, listed={len(orders)})"
             self.report.errors.append("libri_history_check_failed")
-            for line in self.libri.history_diagnostics(known[-1][1]):
-                print(f"libri-diag {line}")
 
     def product_reasons(self, items: dict) -> list[str]:
         reasons = []
@@ -458,9 +483,11 @@ class Pipeline:
                     reasons.append("price_below_libri_list_price")
                 value += max(price or 0, item["price"] or 0) * item["quantity"]
             decision.value = value
-            history = self.libri.history_lookup(order_id)
+            history = self.libri.history_lookup(order_id, customer["name"], set(items))
             if history == "found":
                 reasons.append("already_in_libri_history")
+            elif history == "possible":
+                reasons.append("possible_duplicate_in_libri")
             elif history != "not_found" or "libri_history_check_failed" in self.report.errors:
                 reasons.append("libri_history_unknown")
         except Exception:
@@ -587,6 +614,13 @@ class Pipeline:
             if confirmed:
                 entry["submitted_at"] = now()
             self.save_and_persist(self.libri_path, self.libri_state)
+            if confirmed:
+                # Read the order back so the next run can also find it in Libri.
+                self.libri.forget_customer_orders()
+                entry["reference_verified"] = self.libri.history_lookup(decision.order_id) == "found"
+                if not entry["reference_verified"]:
+                    self.report.problems.append(f"libri_reference_not_readable {safety.mask_id(decision.order_id)}")
+                self.save_and_persist(self.libri_path, self.libri_state)
         decision.result = entry["status"]
         if not confirmed:
             decision.action = "review"

@@ -33,6 +33,14 @@ TikTok (AWAITING_SHIPMENT)
   -> TikTok-Versandbestätigung, danach Status zurücklesen
 ```
 
+**Dublettenprüfung:** Libris Referenzfilter findet nichts und die
+Zeitraum-Vorgaben reichen nur 30 Tage. Deshalb liest die Pipeline alle
+Kundenbestellungen des letzten Jahres samt Detailseite. Treffer über die
+Order-ID in der Positionsreferenz blockieren, ebenso gleicher Empfänger plus
+gleiche ISBN (Handbestellungen). Selbsttest: Die jüngste selbst übergebene
+Bestellung muss dort sichtbar sein, sonst ist Live blockiert. Nach einer
+Live-Bestellung wird die Referenz zurückgelesen.
+
 Code: `scripts/order_pipeline.py` (Ablauf), `scripts/order_safety.py`
 (Schreibschutz), `.github/workflows/tiktok-order-automation.yml`.
 
@@ -106,6 +114,7 @@ maskierte Order-ID und nächsten Schritt. Es ändert sich nur, wenn sich die Lag
 | `previous_submission_unconfirmed` | In Mein.Libri nach der Order-ID suchen. Vorhanden: in `.automation/libri_order_state.json` auf `submitted` setzen (mit `submitted_at`). Sicher nicht vorhanden: Eintrag entfernen. |
 | `prepared_earlier_never_confirmed` | Altbestand: Seller Center und Mein.Libri prüfen, ggf. von Hand bestellen. Die Automatisierung bestellt diese nie. |
 | `already_in_libri_history` | Nicht bestellen; Versand abwarten. |
+| `possible_duplicate_in_libri` | Gleicher Empfänger und Titel liegen schon bei Libri: dort prüfen. |
 | `libri_history_check_failed` | Dublettensuche funktioniert nicht; Live ist blockiert. Code anpassen. |
 | `tracking_write_unconfirmed` | Im Seller Center nachsehen. Ist das Tracking eingetragen, im State den Status auf `synced` setzen. |
 | `delivery_note_overdue` | Libri-Auftrag prüfen (Frist 36 Stunden). |
@@ -120,8 +129,8 @@ und blockiert Storno-Anfragen. Retouren und Erstattungen bleiben manuell.
 **1. Shadow**
 
 - [ ] Manueller Shadow-Lauf grün, "Writes to TikTok/Libri: none".
-- [ ] "Mein.Libri check: ok" (die Dublettensuche findet eine bekannte Bestellung
-      und keine erfundene).
+- [ ] "Mein.Libri check: ok" (die Dublettenprüfung sieht eine bekannte
+      Bestellung).
 - [ ] Mehrere Tage Zeitplan-Läufe ohne technische Fehler.
 - [ ] Mindestens eine echte offene Bestellung wurde korrekt geplant.
 
@@ -132,6 +141,7 @@ und blockiert Storno-Anfragen. Retouren und Erstattungen bleiben manuell.
 - [ ] `gh variable set ORDER_AUTOMATION_LIVE -R FREYHOFER/tiktokshop --body true`
 - [ ] Live-Lauf mit `order_suffix` dieser Bestellung.
 - [ ] In Mein.Libri genau **eine** Bestellung mit richtiger Adresse und Referenz.
+- [ ] Kein Problem `libri_reference_not_readable`.
 - [ ] Zweiter identischer Lauf bestellt **nicht** erneut.
 - [ ] Nach Versand: Shadow zeigt "would hand tracking to TikTok", dann derselbe
       Live-Lauf; Tracking im Seller Center prüfen.

@@ -88,19 +88,25 @@ class Response(io.BytesIO):
 class FakeLibri:
     """Raw Libri session below the guard."""
 
-    def __init__(self, history=(OLD_ID,), notes=(), stock=5):
-        self.history, self.notes, self.stock = set(history), list(notes), stock
+    def __init__(self, references=("Anna Alt",), notes=(), stock=5, listed=True, detail_name=""):
+        self.references = list(references) if listed else []
+        self.notes, self.stock, self.detail_name = list(notes), stock, detail_name
         self.requests = []
 
     def open(self, request, timeout=60):
         url = request.full_url
         self.requests.append((request.get_method(), url))
         query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        today = pipeline.dt.date.today().strftime("%d.%m.%Y")
         if "Bestellungen.html" in url:
-            value = next(v for k, v in query.items() if "customer_order" in k).split(";")[0]
-            row = '<tr><td class="column-order_number"><a href="/x">12345</a></td></tr>'
-            body = ('<div id="snippetModuleOrderListOverview"><table><th class="column-order_number">Nr</th>'
-                    f'{row if value in self.history else ""}</table></div>')
+            body = '<div id="snippetModuleOrderListOverview"><table>' + "".join(
+                f'<tr class="item"><td class="column-date">{today}</td><td class="column-action">'
+                f'<a href="&#x2F;Auftrag&#x2F;auftraege&#x2F;{i}&#x2F;?ps=200">x</a></td></tr>'
+                for i, _ in enumerate(self.references)) + "</table></div>"
+        elif "/auftraege/" in url:
+            reference = self.references[int(url.rstrip("/").split("/")[-1])]
+            body = (f'<p>{self.detail_name}</p><table><tr><td class="column-article_number">{EAN}</td>'
+                    f'<td class="column-custom_order_position_code">{reference}</td></tr></table>')
         elif "/produkt/" in url:
             body = (f"<h1>Testbuch</h1><p>Ladenpreis 12,00 EUR</p><p>Verlag</p><p>X</p>"
                     f"<p>Bestand</p><p>{self.stock}</p><p>Artikel-Nr./EAN</p><p>{EAN}</p>")
@@ -136,7 +142,7 @@ class PipelineCase(unittest.TestCase):
 
     def write_state(self, submissions=None, prepared=None, documents=None):
         if submissions is None:
-            submissions = {OLD_ID: {"status": "submitted", "submitted_at": pipeline.now()}}
+            submissions = {OLD_ID: {"status": "submitted", "submitted_at": pipeline.now(), "eans": [EAN]}}
         for name, data in [("order_state", {"prepared_orders": prepared or {}}),
                            ("libri_order_state", {"libri_submissions": submissions}),
                            ("libri_tracking_sync_state", {"documents": documents or {}})]:
@@ -271,12 +277,18 @@ class Orders(PipelineCase):
         self.assertEqual((self.checkouts, self.confirms), ([], []))
 
     def test_reference_already_in_libri_is_not_ordered_again(self):
-        report, _, _ = self.live([raw_order(NEW_ID)], libri=FakeLibri(history=(OLD_ID, NEW_ID)))
-        self.assertIn("already_in_libri_history", report.decisions[0].reasons)
+        for reference in (f"{NEW_ID}; tiktokshop", NEW_ID[:15]):  # also when Libri cuts it short
+            report, _, _ = self.live([raw_order(NEW_ID)], libri=FakeLibri(references=("Anna Alt", reference)))
+            self.assertIn("already_in_libri_history", report.decisions[0].reasons)
+            self.assertEqual(self.confirms, [])
+
+    def test_manual_libri_order_without_order_id_is_noticed(self):
+        report, _, _ = self.live([raw_order(NEW_ID)], libri=FakeLibri(detail_name="Beispiel, Erika"))
+        self.assertIn("possible_duplicate_in_libri", report.decisions[0].reasons)
         self.assertEqual(self.confirms, [])
 
     def test_failed_history_self_test_blocks_all_writes(self):
-        report, _, _ = self.live([raw_order(NEW_ID)], libri=FakeLibri(history=()))
+        report, _, _ = self.live([raw_order(NEW_ID)], libri=FakeLibri(listed=False))
         self.assertIn("libri_history_check_failed", report.errors)
         self.assertEqual((self.checkouts, self.persisted), ([], []))
 
@@ -302,7 +314,7 @@ class Orders(PipelineCase):
 
     def test_earlier_prepared_order_goes_to_review(self):
         self.write_state(prepared={NEW_ID: {"status": "prepared"}},
-                         submissions={OLD_ID: {"status": "submitted", "submitted_at": pipeline.now()}})
+                         submissions={OLD_ID: {"status": "submitted", "submitted_at": pipeline.now(), "eans": [EAN]}})
         report, _, _ = self.live([raw_order(NEW_ID)])
         self.assertIn("prepared_earlier_never_confirmed", report.decisions[0].reasons)
         self.assertEqual(self.confirms, [])
