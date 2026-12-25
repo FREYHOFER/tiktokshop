@@ -22,3 +22,8 @@
 ## Offene Entscheidungen Paul
 - Tranchen-Größe pro Tag (Vorschlag 25), Stale-Grenze (Vorschlag 180 Tage ohne Verkauf), Pre-Release-Fenster (45 Tage).
 - Verkaufsdaten-Quelle bestätigen: Order-Automation kennt Bestellungen, aber kein Sales-Export im Repo gefunden.
+
+## Stand 25.12.2026: konservative Vorgaben (ersetzt abweichende Punkte oben)
+- Dark Romance/Spice/Erotik bleibt "review" (kein automatischer Upload) bis zur Entscheidung.
+- Pre-Release ist aus (--prerelease-days 0); Listing mit Menge 0 ist noch nicht gegen TikTok geprüft.
+- "Nie verkauft" greift nur mit first_listed_date älter als 90 Tage; ohne Listungsalter bleibt der Titel.

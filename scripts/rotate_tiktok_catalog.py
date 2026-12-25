@@ -503,13 +503,36 @@ def discover_current_skus(
 
 
 def load_sales(path: str) -> dict[str, dict[str, str]]:
-    """Sales export keyed by EAN: columns ean,sold_units,last_sale_date."""
+    """Sales export keyed by EAN: columns ean,sold_units,last_sale_date[,first_listed_date]."""
     if not path:
         return {}
     with open(path, encoding="utf-8-sig", newline="") as fh:
         sample = fh.read(2048); fh.seek(0)
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
         return {(row.get("ean") or "").strip(): row for row in csv.DictReader(fh, dialect=dialect)}
+
+def days_since(value: str | None) -> int | None:
+    try:
+        return (dt.date.today() - dt.date.fromisoformat((value or "")[:10])).days
+    except ValueError:
+        return None
+
+
+def sales_retire_reason(sales: dict[str, str], args: argparse.Namespace) -> str:
+    """Opt-in retire reason from TikTok order data; empty string keeps the title."""
+    if not sales:
+        return ""
+    if getattr(args, "retire_never_sold", False) and (sales.get("sold_units") or "").strip() == "0":
+        # Without a known listing age a title may simply be new: keep it.
+        age = days_since(sales.get("first_listed_date"))
+        if age is not None and age > args.retire_never_sold_min_age_days:
+            return "never_sold"
+    stale_days = getattr(args, "retire_stale_sale_days", 0)
+    age = days_since(sales.get("last_sale_date"))
+    if stale_days and age is not None and age > stale_days:
+        return "stale_sale"
+    return ""
+
 
 def auto_retire_candidates(
     client: CatalogRotationClient,
@@ -550,21 +573,13 @@ def auto_retire_candidates(
                     raise RuntimeError(f"Libri stock check failed: {last_error}")
             else:
                 stock = read_local_libri_stock(sku.ean, args.local_libri_dir)
-            sales = load_sales(getattr(args, "sales_csv", "")).get(sku.ean, {})
-            sold = int(sales.get("sold_units") or 0) if sales else None
-            never_sold = bool(getattr(args, "retire_never_sold", False) and sold == 0)
-            stale = False
-            if getattr(args, "retire_stale_sale_days", 0) and sales.get("last_sale_date"):
-                try:
-                    stale = (dt.date.today() - dt.date.fromisoformat(sales["last_sale_date"][:10])).days > args.retire_stale_sale_days
-                except ValueError:
-                    stale = False
-            if never_sold or stale or (stock.quantity is not None and stock.quantity <= args.retire_stock_threshold):
+            sales_reason = sales_retire_reason(load_sales(getattr(args, "sales_csv", "")).get(sku.ean, {}), args)
+            if sales_reason or (stock.quantity is not None and stock.quantity <= args.retire_stock_threshold):
                 candidates.append(
                     RetireCandidate(
                         sku=sku,
                         libri_quantity=stock.quantity,
-                        reason=("never_sold" if never_sold else "stale_sale" if stale else f"libri_stock_lte_{args.retire_stock_threshold}"),
+                        reason=sales_reason or f"libri_stock_lte_{args.retire_stock_threshold}",
                         libri_page=str(stock.page_path),
                     )
                 )
@@ -839,6 +854,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--retire-stock-threshold", type=int, default=0, help="Auto-retire when current Libri stock is <= this value.")
     parser.add_argument("--sales-csv", default="", help="CSV with ean,sold_units,last_sale_date. Enables never-sold/stale retire criteria.")
     parser.add_argument("--retire-never-sold", action="store_true", help="Also retire ACTIVATE titles with sold_units=0 in --sales-csv (overhaul mode).")
+    parser.add_argument("--retire-never-sold-min-age-days", type=int, default=90, help="Never-sold titles are only retired once first_listed_date is older than this.")
     parser.add_argument("--retire-stale-sale-days", type=int, default=0, help="Also retire titles whose last sale is older than this many days (needs --sales-csv).")
     parser.add_argument("--retire-product-statuses", default="ACTIVATE", help="Comma-separated TikTok product statuses eligible for automatic retirement.")
     parser.add_argument("--refresh-libri", action=argparse.BooleanOptionalAction, default=True)

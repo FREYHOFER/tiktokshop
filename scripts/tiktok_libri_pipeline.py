@@ -104,7 +104,11 @@ REVIEW_TERMS = {
         r"\b18\+\b",
         r"\bab\s*18\b",
         "leseempfehlung ab 18",
+        "dark romance",
+        "spice",
+        "spicy",
         "bdsm",
+        "erotik",
         "sexuell",
         "sexual",
     ],
@@ -643,7 +647,7 @@ def parse_release_date(value: str) -> dt.date | None:
             continue
     return None
 
-def assess_product(product: ProductRecord, check_images: bool = True, auth_cookie: str = "", prerelease_days: int = 45) -> ProductRecord:
+def assess_product(product: ProductRecord, check_images: bool = True, auth_cookie: str = "", prerelease_days: int = 0) -> ProductRecord:
     reasons: list[str] = []
     full_text = " ".join(
         [
@@ -738,7 +742,7 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
 
 def build_description(product: ProductRecord) -> str:
     release = parse_release_date(product.release_date)
-    prefix = f"Erscheint am {release.strftime('%d.%m.%Y')}. Vorbestellung, Versand ab Erscheinungstag. " if release and release > dt.date.today() else ""
+    prefix = f"Erscheint am {release.strftime('%d.%m.%Y')}. Vorbestellung, Versand ab Erscheinungstag. " if release and any(reason.startswith("prerelease:") for reason in product.reasons) else ""
     parts = [prefix] if prefix else []
     if product.subtitle:
         parts.append(product.subtitle)
@@ -1097,7 +1101,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--parcel-width-cm", type=int, default=18, help="Default parcel width in cm.")
     parser.add_argument("--min-parcel-height-cm", type=int, default=4, help="Minimum parcel height in cm; page count can increase it.")
     parser.add_argument("--skip-image-checks", action="store_true", help="Skip online image reachability and dimension checks.")
-    parser.add_argument("--prerelease-days", type=int, default=45, help="Allow stock-0 titles releasing within this many days as pre-orders (quantity 0). 0 disables.")
+    parser.add_argument("--prerelease-days", type=int, default=0, help="Allow stock-0 titles releasing within this many days as pre-orders (quantity 0). Off by default.")
     return parser
 
 
