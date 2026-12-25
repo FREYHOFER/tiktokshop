@@ -326,6 +326,26 @@ def manufacturer_id_for(row: NewProductRow, args: argparse.Namespace) -> str:
     )
 
 
+def split_by_manufacturer(
+    rows: list[NewProductRow], args: argparse.Namespace
+) -> tuple[list[NewProductRow], list[NewProductRow]]:
+    """Return (rows with a usable manufacturer ID, rows without), order kept."""
+    usable: list[NewProductRow] = []
+    missing: list[NewProductRow] = []
+    for row in rows:
+        try:
+            manufacturer_id_for(row, args)
+        except ValueError:
+            missing.append(row)
+        else:
+            usable.append(row)
+    return usable, missing
+
+
+def missing_publisher_names(rows: list[NewProductRow]) -> list[str]:
+    return sorted({clean(row.publisher) or "(unbekannt)" for row in rows}, key=str.casefold)
+
+
 def build_payload(row: NewProductRow, image_uris: list[str], args: argparse.Namespace, warehouse_id: str) -> dict[str, Any]:
     weight_kg = max(0.001, int_string(row.parcel_weight_g, 500) / 1000)
     return {
@@ -412,7 +432,14 @@ def write_log(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def write_summary(path: Path, args: argparse.Namespace, rows: list[dict[str, Any]], workbook: Path, log_path: Path) -> None:
+def write_summary(
+    path: Path,
+    args: argparse.Namespace,
+    rows: list[dict[str, Any]],
+    workbook: Path,
+    log_path: Path,
+    missing_publishers: list[str],
+) -> None:
     counts: dict[str, int] = {}
     for row in rows:
         key = f"{row['phase']}:{row['status']}"
@@ -430,6 +457,9 @@ def write_summary(path: Path, args: argparse.Namespace, rows: list[dict[str, Any
     ]
     for key, count in sorted(counts.items()):
         lines.append(f"- {key}: {count}")
+    if missing_publishers:
+        lines += ["", "## Publishers without manufacturer ID (titles skipped)", ""]
+        lines += [f"- {name}" for name in missing_publishers]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -786,8 +816,6 @@ def run(args: argparse.Namespace) -> int:
     log_rows: list[dict[str, Any]] = []
 
     all_new_rows = load_new_rows(workbook, args.start_row, args.new_scan_limit)
-    for product in all_new_rows:
-        manufacturer_id_for(product, args)
     existing = existing_seller_skus(client, all_new_rows, args, warehouse_id) if all_new_rows else set()
     new_rows = [row for row in all_new_rows if row.seller_sku not in existing]
     for row in all_new_rows:
@@ -803,6 +831,21 @@ def run(args: argparse.Namespace) -> int:
                     message="New candidate already exists in TikTok.",
                 )
             )
+
+    # Filtered before the cap is applied, so the next eligible titles move up.
+    new_rows, without_manufacturer = split_by_manufacturer(new_rows, args)
+    for row in without_manufacturer:
+        log_rows.append(
+            log_row(
+                phase="create",
+                status="skipped_missing_manufacturer",
+                ean=row.ean,
+                seller_sku=row.seller_sku,
+                warehouse_id=warehouse_id,
+                title=row.title,
+                message=f"No TikTok manufacturer ID for publisher: {missing_publisher_names([row])[0]}",
+            )
+        )
 
     exclude_eans = {row.ean for row in all_new_rows}
     retire_candidates = collect_retire_candidates(client, args, warehouse_id, exclude_eans, run_dir)
@@ -835,7 +878,8 @@ def run(args: argparse.Namespace) -> int:
             if retire_zero_inventory(client, candidate, args, log_rows, log_path):
                 retired_successes += 1
 
-    write_summary(summary_path, args, log_rows, workbook, log_path)
+    missing_publishers = missing_publisher_names(without_manufacturer)
+    write_summary(summary_path, args, log_rows, workbook, log_path, missing_publishers)
     failed = sum(1 for row in log_rows if row["status"] == "failed" or "error" in row["status"])
     print(f"Mode: {'live' if args.live else 'dry-run'}")
     print(f"New workbook: {workbook}")
@@ -844,6 +888,8 @@ def run(args: argparse.Namespace) -> int:
     print(f"Created/planned: {created_successes}")
     print(f"Retired/planned: {retired_successes}")
     print(f"Failed: {failed}")
+    if missing_publishers:
+        print(f"Publishers without manufacturer ID (titles skipped): {', '.join(missing_publishers)}")
     print(f"Log: {log_path.resolve()}")
     return 1 if failed else 0
 

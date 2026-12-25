@@ -36,4 +36,5 @@
 - Fetch-Limit 300 und Pipeline-Limit 100 setzt der Workflow.
 - Unverändert: Dark Romance/Spice nur Review, Pre-Release aus, Never-Sold erst nach >90 Tagen Listing-Alter.
 - Befund Dry Run 25.12.: Bei Limit 300 füllen BookTok (58) und Bestseller (242) alles; Novitäten fallen im Preset weg.
-- Befund Dry Run 25.12.: Alle grünen Verlage brauchen eine Hersteller-ID in TIKTOK_MANUFACTURER_IDS_JSON, sonst bricht die Planung ab (zuerst: cbj).
+- Titel ohne Hersteller-ID in TIKTOK_MANUFACTURER_IDS_JSON werden übersprungen, die nächsten grünen Titel rücken nach; der Run-Report nennt die betroffenen Verlage (gilt mit und ohne Preset).
+- Bekannte Dark-Romance/Spice-Autoren und -Reihen stehen in REVIEW_AUTHORS/REVIEW_SERIES (tiktok_libri_pipeline.py) und bleiben "review".

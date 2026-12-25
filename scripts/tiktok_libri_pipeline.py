@@ -131,6 +131,23 @@ REVIEW_TERMS = {
     ],
 }
 
+# Known dark-romance/spice authors and series that the keyword list misses because
+# the Libri blurb sounds like a plain thriller. A hit means "review", never "reject".
+# Add an entry only for a documented case, not for a whole genre or publisher.
+# Authors are matched against the author field only, series against title/subtitle.
+REVIEW_AUTHORS = [
+    "S. T. Abby",  # Mindf*ck series; was planned as green in the dry run of 25.12.2026
+    "H. D. Carlton",  # Cat and Mouse duet (Haunting/Hunting Adeline)
+    "Rina Kent",  # dark romance / dark academia romance
+    "Runyx",  # Dark Verse series
+]
+REVIEW_SERIES = [
+    "mindf*ck",
+    "mindfuck",
+    "haunting adeline",
+    "hunting adeline",
+]
+
 DETAIL_LEAK_MARKERS = [
     "mein.libri",
     "herzlich willkommen",
@@ -639,6 +656,23 @@ TIKTOK_FIT_TERMS = {
     "enemies to lovers": 30, "slow burn": 25, "booktok": 40, "spicy": 20,
 }
 
+def name_words(value: str) -> str:
+    """'Abby, S.T.' -> ' abby s t ' so names match regardless of punctuation."""
+    return f" {' '.join(re.findall(r'[^\W_]+', value.casefold()))} "
+
+def known_review_hits(product: ProductRecord) -> list[str]:
+    author = name_words(product.author)
+    hits = []
+    for name in REVIEW_AUTHORS:
+        parts = name_words(name).split()
+        # Libri writes "Surname, First"; other sources "First Surname".
+        orders = (parts, parts[-1:] + parts[:-1])
+        if any(f" {' '.join(order)} " in author for order in orders):
+            hits.append(name)
+    title = f"{product.title} {product.subtitle}".casefold()
+    hits.extend(term for term in REVIEW_SERIES if term in title)
+    return hits
+
 def parse_release_date(value: str) -> dt.date | None:
     for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%d/%m/%Y"):
         try:
@@ -713,6 +747,9 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
         hits = [term for term in terms if contains_term(full_text, term)]
         if hits:
             review_reasons.append(f"review_{category}:{'|'.join(hits[:5])}")
+    known = known_review_hits(product)
+    if known:
+        review_reasons.append(f"review_known_dark_romance:{'|'.join(known)}")
 
     reject_before_image_checks = any(
         reason.startswith("reject_") or reason.startswith("missing_required_detail")

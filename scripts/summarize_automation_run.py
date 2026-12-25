@@ -40,6 +40,18 @@ def render(kind: str, log: Path | None, live: bool) -> str:
     lines += [f"Rows in newest audit log: {len(rows)}", "", "| Phase | Status | Count |", "| --- | --- | ---: |"]
     lines += [f"| {phase} | {status} | {count} |" for (phase, status), count in sorted(counts.items())]
 
+    publishers = sorted(
+        {
+            cell((row.get("message") or "").partition("publisher: ")[2])
+            for row in rows
+            if row.get("status") == "skipped_missing_manufacturer"
+        },
+        key=str.casefold,
+    )
+    if publishers:
+        lines += ["", "Publishers without TikTok manufacturer ID (titles skipped):", ""]
+        lines += [f"- {name}" for name in publishers]
+
     wanted = WRITTEN if live else PLANNED
     details = [
         row for row in rows
