@@ -109,6 +109,7 @@
         "9783751300674"
       ],
       "package_id": "1154784165025585791",
+      "reference_verified": false,
       "source": "order_pipeline.py",
       "status": "submitted",
       "submitted_at": "2026-12-25T13:20:35+00:00"
