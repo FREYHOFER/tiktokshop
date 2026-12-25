@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://example.invalid/</loc></url>
-  <url><loc>https://example.invalid/buecher/9783734115202.html</loc></url>
-  <url><loc>https://example.invalid/buecher/9783328113669.html</loc></url>
-  <url><loc>https://example.invalid/buecher/9783328604273.html</loc></url>
-  <url><loc>https://example.invalid/buecher/9783473402526.html</loc></url>
-  <url><loc>https://example.invalid/buecher/9783736325494.html</loc></url>
+  <url><loc>https://example.invalid/buecher/leave-me-behind-9783734115202.html</loc></url>
+  <url><loc>https://example.invalid/buecher/like-hearts-we-heal-9783328113669.html</loc></url>
+  <url><loc>https://example.invalid/buecher/qwert-9783328604273.html</loc></url>
+  <url><loc>https://example.invalid/buecher/rebel-witch-der-rote-nachtfalter-band-2-9783473402526.html</loc></url>
+  <url><loc>https://example.invalid/buecher/royal-heist-9783736325494.html</loc></url>
 </urlset>
