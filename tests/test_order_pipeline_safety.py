@@ -437,6 +437,10 @@ class OrderWorkflow(unittest.TestCase):
         self.assertIsNone(re.search(r"(?m)^  push:", self.text))
         self.assertEqual(set(re.findall(r"(?m)^          path: (.+)$", self.text)), {"outputs/order_report/"})
 
+    def test_schedule_reaches_the_shadow_job_only(self):
+        self.assertIn('- cron: "23 */2 * * *"', self.text)
+        self.assertIn("if: github.event_name != 'workflow_dispatch' || inputs.mode != 'live'", self.text)
+
     def test_only_a_confirmed_dispatch_can_reach_the_live_job(self):
         shadow, live = self.text.split("\n  live:\n")
         self.assertIn("contents: read", shadow.split("\n  shadow:\n")[1])

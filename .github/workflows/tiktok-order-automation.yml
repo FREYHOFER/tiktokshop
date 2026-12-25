@@ -4,6 +4,9 @@ name: TikTok order automation
 # confirmation, the repository variable ORDER_AUTOMATION_LIVE and one named order.
 # See docs/hybrid-automation.md.
 on:
+  # Scheduled runs always use the read-only shadow job; they cannot go live.
+  schedule:
+    - cron: "23 */2 * * *"
   workflow_dispatch:
     inputs:
       mode:
