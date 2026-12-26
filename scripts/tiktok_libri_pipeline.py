@@ -132,7 +132,7 @@ REVIEW_TERMS = {
 }
 
 # Known dark-romance/spice authors and series that the keyword list misses because
-# the Libri blurb sounds like a plain thriller. A hit means "review", never "reject".
+# the Libri blurb sounds like a plain thriller or fantasy novel. A hit means "review", never "reject".
 # Add an entry only for a documented case, not for a whole genre or publisher.
 # Authors are matched against the author field only, series against title/subtitle.
 REVIEW_AUTHORS = [
@@ -140,12 +140,21 @@ REVIEW_AUTHORS = [
     "H. D. Carlton",  # Cat and Mouse duet (Haunting/Hunting Adeline)
     "Rina Kent",  # dark romance / dark academia romance
     "Runyx",  # Dark Verse series
+    # Spicy romantasy: explicit scenes, although often sold next to young adult titles.
+    "Sarah J. Maas",  # ACOTAR, Crescent City (also holds the tamer Throne of Glass)
+    "Sarah Maas",
+    "Rebecca Yarros",  # Fourth Wing / Empyrean series
 ]
 REVIEW_SERIES = [
     "mindf*ck",
     "mindfuck",
     "haunting adeline",
     "hunting adeline",
+    "reich der sieben höfe",
+    "court of thorns",
+    "fourth wing",
+    "flammengeküsst",
+    "blood and ash",  # Armentrout; by series, their young adult books stay unaffected
 ]
 
 DETAIL_LEAK_MARKERS = [
@@ -749,7 +758,7 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
             review_reasons.append(f"review_{category}:{'|'.join(hits[:5])}")
     known = known_review_hits(product)
     if known:
-        review_reasons.append(f"review_known_dark_romance:{'|'.join(known)}")
+        review_reasons.append(f"review_known_spice:{'|'.join(known)}")
 
     reject_before_image_checks = any(
         reason.startswith("reject_") or reason.startswith("missing_required_detail")

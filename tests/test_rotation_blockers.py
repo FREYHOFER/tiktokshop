@@ -93,6 +93,30 @@ class KnownDarkRomance(unittest.TestCase):
             product = self.assess(title="Revenge - Du sollst flehen", author=author)
             self.assertEqual(product.status, "review", product.reasons)
 
+    def test_spicy_romantasy_goes_to_review(self):
+        cases = (
+            ("Das Reich der sieben Höfe - Dornen und Rosen", "Maas, Sarah J."),
+            ("A Court of Thorns and Roses", ""),
+            ("Crescent City", "Sarah Maas"),
+            ("Flammengeküsst", "Yarros, Rebecca"),
+            ("Blood and Ash - Liebe kennt keine Grenzen", "Armentrout, Jennifer L."),
+        )
+        for title, author in cases:
+            product = self.assess(title=title, author=author)
+            self.assertEqual(product.status, "review", (title, product.reasons))
+
+    def test_ordinary_romance_and_youth_books_stay_green(self):
+        cases = (
+            ("Obsidian - Schattendunkel", "Armentrout, Jennifer L."),
+            ("Nur noch ein einziges Mal", "Hoover, Colleen"),
+            ("Das Schicksal ist ein mieser Verräter", "Green, John"),
+            ("Die sieben Schwestern", "Riley, Lucinda"),
+            ("Gregs Tagebuch", "Kinney, Jeff"),
+        )
+        for title, author in cases:
+            product = self.assess(title=title, author=author)
+            self.assertEqual(product.status, "green", (title, product.reasons))
+
     def test_series_in_title_goes_to_review(self):
         product = self.assess(title="Mindf*ck 1", author="Unbekannt")
         self.assertEqual(product.status, "review", product.reasons)
