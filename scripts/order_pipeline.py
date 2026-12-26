@@ -64,6 +64,7 @@ NEXT_STEPS = {
     "run_limit_exceeded": "Obergrenze erreicht: Bestellungen pruefen, dann ORDER_AUTOMATION_MAX_ORDERS / _MAX_VALUE_EUR bewusst anpassen.",
     "delivery_note_overdue": "Lieferschein fehlt: Status der Libri-Bestellung in Mein.Libri pruefen.",
     "tracking_write_unconfirmed": "Versandbestaetigung unklar: im Seller Center pruefen. Nicht erneut senden.",
+    "tracking_ready_not_sent": "Lieferschein ist da, TikTok kennt das Tracking noch nicht: im Seller Center eintragen oder einen Live-Lauf freigeben.",
 }
 DEFAULT_NEXT_STEP = "Bestellung im Seller Center pruefen und von Hand bearbeiten (docs/hybrid-automation.md)."
 
@@ -717,6 +718,11 @@ class Pipeline:
             matched = {}
             if "libri_login_failed" not in report.errors:
                 matched = self.match_delivery_notes(details)
+            if not self.live:
+                # Shadow sends nothing: keep the alarm open until a human has done it.
+                for decision in report.decisions:
+                    if decision.action == "sync_tracking":
+                        decision.reasons.append("tracking_ready_not_sent")
 
             if self.live and targets:
                 stage = "live_write_failed"

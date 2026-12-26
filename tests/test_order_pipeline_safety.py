@@ -371,6 +371,15 @@ class Tracking(PipelineCase):
         self.assertFalse(tiktok.writes()[0][2], "writes must not be retried")
         self.assertEqual(report.decisions[0].result, "synced")
 
+    def test_shadow_keeps_the_alarm_open_until_tracking_is_sent(self):
+        report, tiktok, _ = self.run_pipeline([raw_order(OLD_ID)], libri=FakeLibri(notes=[self.note]))
+        self.assertIn(f"tracking_ready_not_sent {safety.mask_id(OLD_ID)}", report.problems)
+        self.assertEqual((report.errors, tiktok.writes()), ([], []))
+        os.environ.update(LIVE_ENV)
+        report, _, _ = self.run_pipeline([raw_order(OLD_ID)], libri=FakeLibri(notes=[self.note]),
+                                         live=True, suffix=OLD_ID[-6:])
+        self.assertEqual(report.problems, [])
+
     def test_missing_read_back_is_recorded_and_not_resent(self):
         os.environ.update(LIVE_ENV)
         kwargs = dict(live=True, suffix=OLD_ID[-6:])

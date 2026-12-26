@@ -118,6 +118,7 @@ maskierte Order-ID und nächsten Schritt. Es ändert sich nur, wenn sich die Lag
 | `libri_history_check_failed` | Dublettensuche funktioniert nicht; Live ist blockiert. Code anpassen. |
 | `tracking_write_unconfirmed` | Im Seller Center nachsehen. Ist das Tracking eingetragen, im State den Status auf `synced` setzen. |
 | `delivery_note_overdue` | Libri-Auftrag prüfen (Frist 36 Stunden). |
+| `tracking_ready_not_sent` | Shadow hat den Lieferschein zugeordnet: Tracking im Seller Center eintragen oder Live-Lauf für diese Bestellung freigeben. |
 | `libri_login_failed` | Login im Browser prüfen (immer `www.mein.libri.de`); nicht wiederholt anstoßen. |
 | Adress-, ISBN-, Preis-, Bestands-, Storno-Codes | Bestellung von Hand bearbeiten. |
 
