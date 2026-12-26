@@ -100,6 +100,8 @@ class KnownDarkRomance(unittest.TestCase):
             ("Crescent City", "Sarah Maas"),
             ("Flammengeküsst", "Yarros, Rebecca"),
             ("Blood and Ash - Liebe kennt keine Grenzen", "Armentrout, Jennifer L."),
+            ("Alchemised", "Senlinyu"),
+            ("Where Good Girls go to Die (Good Girls 1)", "Renee, Holly"),
         )
         for title, author in cases:
             product = self.assess(title=title, author=author)

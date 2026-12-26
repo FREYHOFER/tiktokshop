@@ -144,6 +144,9 @@ REVIEW_AUTHORS = [
     "Sarah J. Maas",  # ACOTAR, Crescent City (also holds the tamer Throne of Glass)
     "Sarah Maas",
     "Rebecca Yarros",  # Fourth Wing / Empyrean series
+    # Both were still green in the dry run of 26.12.2026.
+    "SenLinYu",  # Alchemised: adult dark fantasy with sexual violence
+    "Holly Renee",  # explicit new adult romance
 ]
 REVIEW_SERIES = [
     "mindf*ck",
