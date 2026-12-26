@@ -158,6 +158,9 @@ REVIEW_SERIES = [
     "fourth wing",
     "flammengeküsst",
     "blood and ash",  # Armentrout; by series, their young adult books stay unaffected
+    "royal clair club",  # Dade: publisher note "spicy Romance ... mit expliziten Szenen", 18+
+    "culpa vuestra",  # Ron: penguin.de files it under "Erotische Liebesromane"
+    "fake wifey",  # Omah: heat level unclear (reader reports conflict), so checked by hand
 ]
 
 DETAIL_LEAK_MARKERS = [
@@ -762,6 +765,10 @@ def assess_product(product: ProductRecord, check_images: bool = True, auth_cooki
     known = known_review_hits(product)
     if known:
         review_reasons.append(f"review_known_spice:{'|'.join(known)}")
+    # Libri appends the publisher's age group to the release date: "27.11.2026 Altersgruppe 18 - 99".
+    age_group = re.search(r"Altersgruppe\s*(\d+)", product.release_date, flags=re.I)
+    if age_group and int(age_group.group(1)) >= 18:
+        review_reasons.append(f"review_adult_or_explicit:altersgruppe_{age_group.group(1)}")
 
     reject_before_image_checks = any(
         reason.startswith("reject_") or reason.startswith("missing_required_detail")

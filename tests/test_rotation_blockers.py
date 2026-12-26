@@ -102,6 +102,9 @@ class KnownDarkRomance(unittest.TestCase):
             ("Blood and Ash - Liebe kennt keine Grenzen", "Armentrout, Jennifer L."),
             ("Alchemised", "Senlinyu"),
             ("Where Good Girls go to Die (Good Girls 1)", "Renee, Holly"),
+            ("Royal Clair Club 2: His Last Bite", "Dade, Ayla"),
+            ("Culpa Vuestra - Eure Schuld", "Ron, Mercedes"),
+            ("Fake Wifey", "Omah, Anya"),
         )
         for title, author in cases:
             product = self.assess(title=title, author=author)
@@ -117,6 +120,21 @@ class KnownDarkRomance(unittest.TestCase):
         )
         for title, author in cases:
             product = self.assess(title=title, author=author)
+            self.assertEqual(product.status, "green", (title, product.reasons))
+
+    def test_publisher_age_group_18_goes_to_review(self):
+        product = self.assess(title="Ein Titel", author="Unbekannt", release_date="27.11.2026 Altersgruppe 18 - 99")
+        self.assertEqual(product.status, "review", product.reasons)
+        self.assertIn("review_adult_or_explicit:altersgruppe_18", product.reasons)
+
+    def test_youth_age_groups_and_checked_titles_stay_green(self):
+        cases = (
+            ("Darkhill Academy 2: Verzaubertes Erbe", "Kuhn, Julia", "27.11.2026 Altersgruppe 14 - 99"),
+            ("Hell to Pay", "Johnson, Lora Beth", "01.12.2026"),
+            ("Ein Titel", "Unbekannt", "26.08.2026 Altersgruppe 16 - 99"),
+        )
+        for title, author, release_date in cases:
+            product = self.assess(title=title, author=author, release_date=release_date)
             self.assertEqual(product.status, "green", (title, product.reasons))
 
     def test_series_in_title_goes_to_review(self):
